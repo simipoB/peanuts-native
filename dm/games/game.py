@@ -16,6 +16,7 @@ HERE = Path(__file__).resolve().parent
 
 # nn::settings::LanguageCode of the console's 18 languages (hle_oe.c dm_lang_code; the launcher's GameLanguage.CODES)
 LANGUAGE_CODES = ('ja', 'en-US', 'en-GB', 'fr', 'fr-CA', 'de', 'it', 'es', 'es-419', 'nl', 'pt', 'pt-BR', 'ru', 'ko', 'zh-Hans', 'zh-Hant', 'pl', 'th')
+SPARSE_PLAIN_VALUE = {'': 0, 'on': 1, 'off': 2}   # PEANUTS: sparse_plain_all as DM_GAME_SPARSE_PLAIN_ALL (dm/gfx/vk_android/vka_sparse_plain.h sparse_plain_all_default)
 
 class Game:
     def __init__(self, d):
@@ -237,9 +238,10 @@ def header(g):
     # PEANUTS: Android, an integer-class shader image over a 4-byte texture of another class viewed as R32_UINT / R32_SINT (vka_tex.c id_view; DM_VK_RAW32 overrides): on / off
     ir32 = g.get('image_raw32', 'off')
     if ir32 not in ('on', 'off'): sys.exit(f'{g.id}: image_raw32 must be on or off: {ir32}')
-    # PEANUTS: Android, track uncompressed SPARSE plain-pool textures and mirror 2D_ARRAY / SPARSE plain mip copies (vka_tex.c; DM_VK_SPARSE_PLAIN_ALL overrides): on / off
-    spa = g.get('sparse_plain_all', 'off')
-    if spa not in ('on', 'off'): sys.exit(f'{g.id}: sparse_plain_all must be on or off: {spa}')
+    # PEANUTS: Android, track uncompressed SPARSE plain-pool textures and mirror 2D_ARRAY / SPARSE plain mip copies (vka_tex.c; DM_VK_SPARSE_PLAIN_ALL overrides): unset = the
+    # replay's default (on for every game since 0.1.11), on, or off (block-compressed SPARSE textures only and 2D-only mip mirroring, as before)
+    spa = g.get('sparse_plain_all', '')
+    if spa not in ('', 'on', 'off'): sys.exit(f'{g.id}: sparse_plain_all must be on or off: {spa}')
     # Android, devices of 12 GB or less (MemTotal up to 12 GiB; vka_lowram.h): defaults the Vulkan replay takes there only, for a profile that sets them. 0 = not set
     lpp = g.get('low_ram_place_part_mb', '0')   # memory pools of at least this many MiB placed by parts (vka_mem.c part_min; the default elsewhere 1024, DM_VK_PLACE_PART_MB overrides)
     if not lpp.isdigit() or int(lpp) and not 16 <= int(lpp) <= 65536: sys.exit(f'{g.id}: low_ram_place_part_mb must be 0 (not set) or 16 to 65536 MiB: {lpp}')
@@ -551,7 +553,7 @@ def header(g):
          f'#define DM_GAME_AVC_REORDER {int(avr)}',   # PEANUTS
          f'#define DM_GAME_IMAGE_RAW32 {int(ir32 == "on")}',   # PEANUTS
          f'#define DM_GAME_MOVIE_NV12_COLORSPACE {int(mncs)}',   # PEANUTS
-         f'#define DM_GAME_SPARSE_PLAIN_ALL {int(spa == "on")}',   # PEANUTS
+         f'#define DM_GAME_SPARSE_PLAIN_ALL {SPARSE_PLAIN_VALUE[spa]}',   # PEANUTS: vka_sparse_plain.h: 0 not set (the replay's default, on), 1 on, 2 off
          f'#define DM_GAME_LOW_RAM_PLACE_PART_MB {int(lpp)}', f'#define DM_GAME_LOW_RAM_IMG_CACHE_MAX_MB {int(lic)}', f'#define DM_GAME_LOW_RAM_APP_POOL_MB {int(lap)}',
          f'#define DM_GAME_PLACE_JOIN_MB {int(pjm)}',   # PEANUTS: place_join_mb (0 = the host's 256)
          f'#define DM_GAME_PUSH_DESC_QCOM_OLD_OFF {int(pdq == "off")}',   # PEANUTS: push_desc_qcom_old (0 = push descriptors on, as on every other driver)

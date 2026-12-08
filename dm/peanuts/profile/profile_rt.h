@@ -94,7 +94,7 @@ typedef struct {
     uint32_t sb_gw;   // PEANUTS: game.tsv sb_gw on (vka_draw.c stage_writes)
     uint32_t image_raw32;   // PEANUTS: profile image_raw32 (vka_tex.c id_view)
     uint32_t tbuf_copy_off;   // PEANUTS: game.tsv tbuf_copy off (vka_draw.c tbuf_view)
-    uint32_t sparse_plain_all;   // PEANUTS: profile sparse_plain_all (vka_tex.c storage_mode / vka_tex_mirror_mip)
+    uint32_t sparse_plain_all;   // PEANUTS: profile sparse_plain_all: 0 not set (the replay's default, on), 1 on, 2 off (vka_sparse_plain.h; vka_tex.c storage_mode / vka_tex_mirror_mip)
     uint32_t avc_reorder;   // PEANUTS: game.tsv avc_reorder (movie_avc_android.c open_codec)
     uint32_t nfps_half_draw; dm_pf_fps_half_draw_t fps_half_draw[DM_PROFILE_FPS_HALF_DRAW_CAP];   // PEANUTS: game.tsv fps_half_draw (hle_fpslock.c half rows)
     uint32_t occlusion_split_every; char languages[160];   // PEANUTS: game.tsv occlusion_split_every (vka_exec.c oq_report), languages (hle_oe.c dm_lang_limit)
