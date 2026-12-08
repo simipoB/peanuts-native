@@ -280,9 +280,14 @@ static void oq_reset(void) {   // OP_RESET_COUNTER(SAMPLES_PASSED)
 }
 static int oq_report(uint64_t ad, uint32_t t) {   // OP_REPORT_COUNTER(SAMPLES_PASSED): 1 = counted (its segment goes to the completion thread), 0 = the constant 1
     g_oqs_rep++;
-    if (!oq_on() || !g_oq_count) { g_oqs_const++; return 0; }
+    if (!oq_on()) { g_oqs_const++; return 0; }
     // No command buffer (a GPU hang: its effects run at once on the CPU, vka_fence_cpu): the constant 1, not an empty segment's 0; the segment stays open for the next counted report
     if (!g_cb) { g_oqs_const++; return 0; }
+    // NVN's samples-passed counter is cumulative from queue start even if a game never calls ResetCounter(SAMPLES_PASSED)
+    // (UE3 / BioShock Infinite computes End - Start across pairs of ReportCounter calls without resetting). Starting the
+    // running count on the first report lets End - Start reflect real GPU sample counts instead of 1 - 1 = 0. PEANUTS: the implicit start counts 1 sample (g_oq_lost = 1),
+    // so a game that reads a report alone still sees a count that is never 0 for nothing drawn yet (unknown reads as visible, as before); End - Start is unchanged
+    if (!g_oq_count) { g_oq_count = 1; g_oq_fresh = 1; g_oq_seg0 = g_oq_head; g_oq_lost = 1; }
     if (g_oq_held) {   // a report with no reset since the last one: the draws between were not counted (counting had stopped): 1 sample each, and it no longer stops
         g_oq_lost += g_oq_held_draws; g_oqs_heldlost += g_oq_held_draws;
         if (!g_oq_nostop) { g_oq_nostop = 1; VLOG("occlusion queries: a samples-passed report came after another with no reset between: the %u draws since counted 1 sample each; "
