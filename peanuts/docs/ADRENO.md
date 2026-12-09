@@ -60,6 +60,21 @@ measured on that driver here.
 - The readiness failure for Vulkan below 1.3 on Qualcomm's own driver names Turnip.
 - NVN's discards begin the next pass over the discarded target with `LOAD_OP_DONT_CARE` (`DM_VK_DISCARD`, default on for Qualcomm and
   Turnip): docs/reference/rendering.md, "Discarded targets loaded into tile memory". The load side only; the store side is proposal 1.
+- `DM_VK_UBWC_KEEP=1` (opt-in, default 0): render targets with NVN's image flag get storage use only at their first shader image binding, so
+  the others keep UBWC (docs/reference/rendering.md, "Storage use that turns off a render target's compression"). Needs a device A/B before it is a default.
+
+## Audited 2026-12-09: already fine
+
+- **Format lists:** colour images take a tight `VkImageFormatListCreateInfo` (own format, its sRGB / raw twin, learned view formats), never a bare
+  `MUTABLE_FORMAT` (`DM_VK_UBWC`, default 1), so Qualcomm and Turnip keep UBWC on them.
+- **Clears at a pass's start** open the pass with `LOAD_OP_CLEAR` (`vka_draw.c` pending clears), not `vkCmdClearAttachments`.
+- **Thread placement** (`nxlaunch.c` `pinThreads`): clusters by each core's top clock; the replay thread on the top cores, the encoder and the game on
+  cores at 75 % of it or more, never on small cores. On an 8 Elite (2 x 4.32 + 6 x 3.53 GHz) and an 8 Elite Gen 5 (2 x 4.6 + 6 x 3.62) that is
+  2 prime / 6 performance; no SoC names.
+- **GPU clock floor:** aims at the active frame cap's period (`vka_cap_period_clamp`), so a game capped at 30 does not pay for 60 fps headroom; on
+  Qualcomm's driver the floor is the queue hint, applied with each submission.
+- **8-bit indices** (`indexTypeUint8`, `V.idx8`; widened on the CPU without it), **graphics pipeline libraries** (`V.gpl`) and
+  **attachment feedback loops** (`VK_EXT_attachment_feedback_loop_layout`, `vka_dloop.h`) are already used where the driver has them.
 
 ## Proposals (need a device to prove)
 
@@ -73,5 +88,12 @@ measured on that driver here.
 3. **Depth bounds and conservative rasterization** where the driver has them (`depthBounds`, `VK_EXT_conservative_rasterization`): both need
    a new pipeline key field, so they change the prewarm and pipeline cache formats; check which Adreno drivers expose them first (readiness
    facts from the S25+ and an Adreno 7xx phone).
-4. **A Vulkan 1.1 / 1.2 path for older Adreno 6xx system drivers** is not proposed: dynamic rendering and timeline semaphores are used
+4. **MSAA resolved in the pass** (`pResolveAttachments` / a resolve attachment) instead of `vkCmdResolveImage` after it, and transient
+   (lazily allocated) MSAA images: like proposal 1, Vulkan fixes the resolve at the pass's begin while NVN's `Downsample` comes after its draws,
+   so it needs the encoder to hold the begin. Few Switch games draw multisampled.
+5. **FP16 relaxed precision** (`shaderFloat16`, `RelaxedPrecision`): Adreno runs half floats at twice the rate; a shader-chain change
+   (`DMSH_VK_CHAIN`), not done here.
+6. **Rasterization-order attachment access** (`VK_EXT_rasterization_order_attachment_access`) or `VK_KHR_dynamic_rendering_local_read` for
+   shaders that read their own target: not used; the host's feedback loops take `VK_EXT_attachment_feedback_loop_layout`.
+7. **A Vulkan 1.1 / 1.2 path for older Adreno 6xx system drivers** is not proposed: dynamic rendering and timeline semaphores are used
    throughout, and Turnip covers those GPUs.
