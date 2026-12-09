@@ -53,6 +53,10 @@ static inline double ws_aspect_read(ws_cfg_t *c, const char *tag) {
 
 // The shape for a main NSO of build ID `build` (0 on any other build or when nothing is to change)
 static inline double ws_aspect(ws_cfg_t *c, const char *build, const char *tag) { return strcmp(dm_main_build(), build) ? 0 : ws_aspect_read(c, tag); }
+// The build ID of the loaded NRO named `name` ("" when none is loaded), for a game whose code is an NRO that a boot stub main loads (Mario Tennis Fever's nro0)
+static inline const char *ws_nro_build(const char *name) { for (int i = 0; i < g_nmod; i++) if (g_mod[i].nro && !strcmp(g_mod[i].name, name)) return g_mod[i].build_id; return ""; }
+// The same as ws_aspect for a game whose code is the NRO `name` of build ID `build` (main is then a boot stub, so its build says nothing about the code the gates sit in)
+static inline double ws_aspect_nro(ws_cfg_t *c, const char *name, const char *build, const char *tag) { return strcmp(ws_nro_build(name), build) ? 0 : ws_aspect_read(c, tag); }
 
 static inline uint8_t *ws_main_base(void) { for (int i = 0; i < g_nmod; i++) if (!strcmp(g_mod[i].name, "main")) return g_mod[i].base; return NULL; }
 
