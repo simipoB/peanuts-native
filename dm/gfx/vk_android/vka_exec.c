@@ -154,6 +154,9 @@ void mtl_set_frame(uint64_t f) {
           vka_memu_stats(pb, sizeof pb); if (pb[0]) VLOG("%s", pb);
           { void vka_memu_stop_stats(char *b, size_t n, double frames); vka_memu_stop_stats(pb, sizeof pb, n); if (pb[0]) VLOG("%s", pb); }
           { void vka_tbuf_stats(char *b, size_t n, double frames); vka_tbuf_stats(pb, sizeof pb, n); if (pb[0]) VLOG("%s", pb); }   // PEANUTS: texel buffer views and copies (vka_draw.c)
+          { static uint64_t ds0, dt0; uint64_t ds, dt; vka_rp_discard_counts(&ds, &dt);   // PEANUTS: DM_VK_DISCARD (vka_draw.c PD), only when the game discards
+            if (ds > ds0) VLOG("discards (DM_VK_DISCARD=%d): per frame %.1f recorded, %.1f attachments begun with loadOp DONT_CARE instead of LOAD", vka_discard_on(), (ds - ds0) / n, (dt - dt0) / n);
+            ds0 = ds; dt0 = dt; }
           { void vka_draw_unplaced(char *b, size_t n); vka_draw_unplaced(pb, sizeof pb); if (pb[0]) VRED("%s", pb); } }   // PEANUTS: draws and buffers lost to memory that is not placed, while the counts move (vka_draw.c)
         { static uint64_t fc; if (f - fc >= 1800) { vka_disp_census(f); fc = f; } }   // (every 1,800 frames)
         vka_dobj_census(f);   // DM_VK_DISP_OBJ (its own interval)
@@ -912,6 +915,7 @@ static int clear_in_pass(const vka_pclear *c) {
     return 0;
 }
 void vka_clear_outside(const vka_pclear *c) {
+    vka_rp_discard_drop();   // PEANUTS: a clear outside a pass writes its target (DM_VK_DISCARD)
     vka_img *im = c->im; VkClearValue val = c->out;
     // PEANUTS begin: a colour clear through a colour view of a D16 or D32F texture is a depth clear to the red value
     if (c->ci >= 0 && im->f.kind == 3 && (im->f.vk == VK_FORMAT_D16_UNORM || im->f.vk == VK_FORMAT_D32_SFLOAT)) {
@@ -1822,6 +1826,27 @@ static int mdi_rest(uint32_t op, const void *a, uint32_t size) {   // (a multi-d
     if (op == OP_DRAW_IDX) { if (size - 8 < sizeof(p_draw_idx)) return 0; const p_draw_idx *d = a; return d->mdi_cnt && d->mdi_i > 0 && vka_mdi_gpu(1, d->prim, d->mdi_n, d->mdi_stride); }
     return 0;
 }
+// PEANUTS begin: a discard waiting for the pass of its targets (vka_draw.c PD, DM_VK_DISCARD) is dropped before any op that may write a target, or wait for another queue
+// or the CPU, can run: only state, binds, inline uniform updates (to buffers), scissors, game barriers, clears of the bound targets the pass takes (a clear done outside
+// drops it: vka_clear_outside, and here when the pass did not take it), control flow and the draws keep it; the first draw after it consumes or drops it. Each command
+// list's end drops it too (vka_rp_exec: the CPU may write between submissions)
+static int g_disc_prev; static uint64_t g_disc_pc;
+static int disc_keeps(uint32_t op) {
+    switch (op) {
+    case OP_SET_RT: case OP_DISCARD: case OP_CLEAR_COLOR: case OP_CLEAR_DS: case OP_SCISSOR: case OP_VIEWPORTS: case OP_DEPTH_RANGE: case OP_BIND_PROGRAM: case OP_BIND_STATE:
+    case OP_BIND_VATTR: case OP_BIND_VSTREAM: case OP_BIND_VBUF: case OP_BIND_VBUF1: case OP_BIND_UBO: case OP_BIND_UBO_SMALL: case OP_BIND_SSBO: case OP_BIND_TEX: case OP_BIND_TEX1:
+    case OP_BIND_SAMP: case OP_BIND_IMG: case OP_STENCIL: case OP_POLY_OFFSET: case OP_SET_TEX_POOL: case OP_SET_SAMP_POOL: case OP_BLEND_COLOR: case OP_DEPTH_CLAMP: case OP_RAST_DISCARD:
+    case OP_VP_SWIZZLE: case OP_PRIM_RESTART: case OP_ALPHA_REF: case OP_PUSH_CONST: case OP_PATCH_SIZE: case OP_COPY_STRIDE: case OP_UPDATE_UB: case OP_BARRIER: case OP_JUMP: case OP_CALL:
+    case OP_BEGIN: case OP_DRAW: case OP_DRAW_IDX: case OP_DRAW_TEX: return 1;
+    default: return 0;
+    }
+}
+static void disc_step(uint32_t op) {
+    if (vka_rp_discard_pending() && (g_disc_prev == 1 || (g_disc_prev == 2 && g_n_pclear == g_disc_pc) || !disc_keeps(op))) vka_rp_discard_drop();
+    g_disc_prev = op == OP_DRAW || op == OP_DRAW_IDX || op == OP_DRAW_TEX ? 1 : op == OP_CLEAR_COLOR || op == OP_CLEAR_DS ? 2 : 0; g_disc_pc = g_n_pclear;
+}
+static void disc_end(void) { vka_rp_discard_drop(); g_disc_prev = 0; }
+// PEANUTS end
 static int exec(const uint8_t *p, int depth) {   // 1: parked at a wait (g_pk holds where it goes on)
     for (;;) {
         op_hdr h; memcpy(&h, p, sizeof h);
@@ -1829,6 +1854,7 @@ static int exec(const uint8_t *p, int depth) {   // 1: parked at a wait (g_pk ho
         if ((h.op == OP_DRAW || h.op == OP_DRAW_IDX) && h.size >= 8 && mdi_rest(h.op, a, h.size)) { p += h.size; continue; }
         if (g_memu_cover && !memu_allowed(h.op) && !(h.op == OP_BARRIER && memu_cross())) g_memu_cover = 0;   // (mesh draws through compute: the look-ahead stopped here)
         int bar_kept = 0;   // a game barrier taken inside the open pass (vka_rp_game_barrier): no pass end, no full barrier
+        disc_step(h.op);    // PEANUTS: a discard waiting for its pass (DM_VK_DISCARD) goes at anything that may write its target first
         switch (h.op) {   // GPU work other than a dispatch: after the barrier the dispatches before it left pending (vka_draw.c "Dispatch order"), and before a part ends at a draw
         case OP_DRAW: case OP_DRAW_IDX: case OP_DRAW_TEX: case OP_CLEAR_COLOR: case OP_CLEAR_DS: case OP_CLEAR_TEX: case OP_CLEAR_BUF: case OP_COPY_B2B: case OP_COPY_B2T:
         case OP_COPY_T2B: case OP_COPY_T2T: case OP_REPORT_COUNTER: vka_disp_settle(g_cb); break;   // PEANUTS: OP_UPDATE_UB settles only on fallback / flush
@@ -1852,7 +1878,7 @@ static int exec(const uint8_t *p, int depth) {   // 1: parked at a wait (g_pk ho
         if (h.op == OP_DRAW || h.op == OP_DRAW_IDX) chunk_check();   // before a draw that opens a new pass
         switch (h.op) {   // a render pass a draw opened stays open across draws and state; anything else closes it first
         case OP_END: case OP_BEGIN: case OP_JUMP: case OP_CALL: case OP_SIGNAL_EVENT: case OP_REPORT_COUNTER: case OP_FENCE_SYNC: case OP_RENDER_COND: case OP_RESET_COUNTER: case OP_WAIT_EVENT: case OP_WAIT_SYNC:
-        case OP_SCISSOR: case OP_COPY_STRIDE: case OP_UPDATE_UB: case OP_DRAW: case OP_DRAW_IDX: break;
+        case OP_SCISSOR: case OP_COPY_STRIDE: case OP_UPDATE_UB: case OP_DRAW: case OP_DRAW_IDX: case OP_DISCARD /* PEANUTS: no GPU work of its own */: break;
         case OP_SET_RT: if (g_cb && !vka_pass_keep()) vka_rp_end(); else if (g_cb) vka_rp_set_rt((const p_set_rt *)a); break;
         case OP_BARRIER: if (g_cb) { int32_t bits; memcpy(&bits, a, 4); bar_kept = vka_rp_game_barrier((uint32_t)bits); if (!bar_kept) vka_rp_end(); }
                          if (vka_memu_on()) { vka_memu_bar_met(bar_kept); if (!bar_kept) g_memu_cover = 0; }   // (the batch's entries past a barrier not taken in the pass go: vka_memu_draw.inc)
@@ -1920,6 +1946,7 @@ static int exec(const uint8_t *p, int depth) {   // 1: parked at a wait (g_pk ho
         case OP_DISPATCH: mdx_write(); if (!S.rc_skip && g_cb) vka_dispatch(&S.d, a); break;
         case OP_TF_STATE: vka_tf_state(a, g_cb); break;   // PEANUTS: transform feedback's byte counts, and what was captured copied out at End / Pause (vka_tf.c); the state itself: vka_state_op above
         case OP_DRAW_TEX: not_yet(h.op); if (!S.rc_skip && g_oq_count) { g_oq_lost++; g_oqs_skip++; } break;
+        case OP_DISCARD: if (g_cb && h.size >= 8 + sizeof(p_discard)) vka_rp_discard(&S.rt, S.has_rt, &S.sc, S.has_sc, ((const p_discard *)a)->mask); break;   // PEANUTS: DM_VK_DISCARD (vka_draw.c)
         default: break;   // state: taken by vka_state_op above
         }
         if (g_rcl) rcl_op(h.op, a);
@@ -1937,6 +1964,7 @@ static void gate_ev_wait(const void *a) {   // (on the encoder thread when it is
     vk.vkCmdWaitEvents(ga.cb, 1, &ga.ev, VK_PIPELINE_STAGE_HOST_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 1, &mb, 0, NULL, 0, NULL);
 }
 void vka_rp_gate(uint64_t g, VkEvent ev) {
+    disc_end();   // PEANUTS: host writes before the gate (DM_VK_DISCARD)
     if (g_cb && g_nx < NCHUNK && g_stat_ops > g_sub_ops0) { vka_disp_settle(g_cb); vka_rp_end(); chunk(); }
     if (g > g_gate_next) g_gate_next = g;   // (two gates before a submission: the later one, as gates open in order)
     if (g_cb && ev) {   // (outside a pass: a wait with the host stage may not be in one)
@@ -1945,12 +1973,13 @@ void vka_rp_gate(uint64_t g, VkEvent ev) {
         if (!vka_enc_call(gate_ev_wait, &ga, sizeof ga)) gate_ev_wait(&ga);
     }
 }
-void vka_rp_exec(const uint8_t *handle, uint64_t fence) { if (fence) g_cur_fence = fence; if (handle) { g_pk = NULL; g_nxret = 0; exec(handle, 0); } }
+void vka_rp_exec(const uint8_t *handle, uint64_t fence) { if (fence) g_cur_fence = fence; if (handle) { g_pk = NULL; g_nxret = 0; exec(handle, 0); disc_end(); } }   // PEANUTS: disc_end
 // The worker's replay of one handle of a submission: 1 when it stopped at a wait that does not hold yet (out: where it goes on)
 int vka_rp_exec_pk(const uint8_t *handle, uint64_t fence, qs_cont *out) {
     if (fence) g_cur_fence = fence;
     if (!handle) return 0;
     g_pk = out; g_nxret = 0; int r = exec(handle, 0); g_pk = NULL; g_nxret = 0;
+    disc_end();   // PEANUTS: a park or the list's end (DM_VK_DISCARD)
     return r;
 }
 // Goes on where a park stopped (c): the rest of the innermost list, then each caller's rest, outermost last
@@ -1961,6 +1990,7 @@ int vka_rp_resume(const qs_cont *c, uint64_t fence, qs_cont *out) {
     if (exec(k.p, k.nret)) r = 1;
     for (int i = k.nret - 1; !r && i >= 0; i--) { g_nxret = i; if (exec(k.ret[i], i)) r = 1; }
     g_pk = NULL; g_nxret = 0;
+    disc_end();   // PEANUTS (DM_VK_DISCARD)
     return r;
 }
 #endif

@@ -32,7 +32,8 @@ int main(void) {
     CHECK(!val(r, n, "DM_VK_DEPTH_ONLY_BLEND"), "Turnip: draws that write no colour drawn as asked");   // PEANUTS: DM_VK_DEPTH_ONLY_BLEND
     CHECK((v = val(r, n, "DM_VK_PUSH_DELTA")) && !strcmp(v, "1"), "Turnip: partial pushes");   // PEANUTS: #503
     CHECK(!val(r, n, "DM_VK_PUSH_DESC"), "Turnip: push descriptors stay on with the profile's push_desc_qcom_old off");   // PEANUTS
-    CHECK(n == 9, "Turnip: 9 rules, got %d", n);   // PEANUTS: 9 (DM_VK_QUAD_SHFL, DM_VK_CS_WARM, DM_VK_PUSH_DELTA)
+    CHECK((v = val(r, n, "DM_VK_DISCARD")) && !strcmp(v, "1"), "Turnip: discards as loadOp DONT_CARE");   // PEANUTS
+    CHECK(n == 10, "Turnip: 10 rules, got %d", n);   // PEANUTS: 10 (DM_VK_QUAD_SHFL, DM_VK_CS_WARM, DM_VK_PUSH_DELTA, DM_VK_DISCARD)
 
     // Qualcomm's driver (512.800 or later), mesh draws through compute, profile with every key
     n = vka_auto_rules(&(vka_auto_in){.driver_id = VKA_DRV_QCOM, .mesh_ext = 1, .memu = 1, .vin_dyn_ext = 1, .prof_one_lane = 2, .prof_prepass_cut = 3, .prof_oq_split = 1, .prof_push_desc_off = 1}, r, 16);   // PEANUTS: push_desc_qcom_old
@@ -49,7 +50,8 @@ int main(void) {
     CHECK((v = val(r, n, "DM_VK_MESH_PREPASS_SKIP")) && !strcmp(v, "1"), "Qualcomm with mesh shaders: prepass cut");
     // ... a profile without those keys and a device without the mesh extension: only GS fill (and partial pushes, PEANUTS: #503)
     n = vka_auto_rules(&(vka_auto_in){.driver_id = VKA_DRV_QCOM, .memu = 1}, r, 16);
-    CHECK(n == 3 && val(r, n, "DM_VK_GS_FILL") && (v = val(r, n, "DM_VK_PUSH_DELTA")) && !strcmp(v, "1"), "Qualcomm, no mesh extension, empty profile: GS fill, push delta and declared image formats off only (%d)", n);   // PEANUTS: #503, DM_VK_IMG_DECL
+    CHECK(n == 4 && val(r, n, "DM_VK_GS_FILL") && (v = val(r, n, "DM_VK_PUSH_DELTA")) && !strcmp(v, "1"), "Qualcomm, no mesh extension, empty profile: GS fill, push delta, discards and declared image formats off only (%d)", n);   // PEANUTS: #503, DM_VK_IMG_DECL, DM_VK_DISCARD
+    CHECK((v = val(r, n, "DM_VK_DISCARD")) && !strcmp(v, "1"), "Qualcomm: discards as loadOp DONT_CARE");   // PEANUTS
     CHECK((v = val(r, n, "DM_VK_IMG_DECL")) && !strcmp(v, "0"), "Qualcomm: shader images not viewed in their declared format");   // PEANUTS
 
     // Qualcomm before 512.800: prewarm off, vertex input in the pipeline (only where the device has the dynamic state)
@@ -62,11 +64,11 @@ int main(void) {
     CHECK(!val(r, n, "DM_VK_VIN_DYN"), "old Qualcomm without the extension: nothing to turn off");
     // PEANUTS begin: push descriptors off for layouts only with the profile's push_desc_qcom_old off (#888); a profile without it keeps them on, as before the switch
     CHECK(!val(r, n, "DM_VK_PUSH_DESC"), "old Qualcomm, profile without push_desc_qcom_old: push descriptors stay on");
-    CHECK(n == 6 && (v = val(r, n, "DM_VK_DEPTH_ONLY_BLEND")) && !strcmp(v, "1"), "old Qualcomm, empty profile: 6 rules with the depth-only blend, got %d", n);   // PEANUTS: DM_VK_DEPTH_ONLY_BLEND (prewarm, dynamic filter, depth-only blend, GS fill, declared image formats off, push delta)
+    CHECK(n == 7 && (v = val(r, n, "DM_VK_DEPTH_ONLY_BLEND")) && !strcmp(v, "1"), "old Qualcomm, empty profile: 7 rules with the depth-only blend, got %d", n);   // PEANUTS: DM_VK_DEPTH_ONLY_BLEND (prewarm, dynamic filter, depth-only blend, GS fill, declared image formats off, push delta, discards)
     int n0 = n;
     n = vka_auto_rules(&(vka_auto_in){.driver_id = VKA_DRV_QCOM, .qcom_old = 1, .memu = 1, .prof_push_desc_off = 1}, r, 16);
     CHECK((v = val(r, n, "DM_VK_PUSH_DESC")) && !strcmp(v, "0") && n == n0 + 1, "old Qualcomm, push_desc_qcom_old off: push descriptors off for layouts (%d rules, %d without)", n, n0);
-    CHECK(n == 7 && val(r, n, "DM_VK_DEPTH_ONLY_BLEND"), "old Qualcomm, push_desc_qcom_old off: the depth-only blend as well, 7 rules, got %d", n);   // PEANUTS: DM_VK_DEPTH_ONLY_BLEND does not depend on the key
+    CHECK(n == 8 && val(r, n, "DM_VK_DEPTH_ONLY_BLEND"), "old Qualcomm, push_desc_qcom_old off: the depth-only blend as well, 8 rules, got %d", n);   // PEANUTS: DM_VK_DEPTH_ONLY_BLEND does not depend on the key
     vka_auto_line(b0, sizeof b0, &r[n - 1], VKA_DRV_QCOM, "");
     CHECK(!strcmp(b0, "[auto] DM_VK_PUSH_DESC=0 because driver_id=8 (?), driver version before 512.800, the profile's push_desc_qcom_old off"), "push_desc line: %s", b0);
     // PEANUTS end
