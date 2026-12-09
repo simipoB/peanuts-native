@@ -86,6 +86,15 @@ public final class ReadinessJvmTest {
         l = Readiness.evaluate(Readiness.merge(all, 8.0, 36), Readiness.parseReqs("required|ram_gib|10|Memory: a;degraded|ram_gib|14|Memory: b"));
         check(find(l, "Memory").status == Readiness.Status.FAIL && Readiness.of(l, Readiness.Status.WARNING).isEmpty(), "the degraded row of a failed fact is left out");
 
+        // An Adreno on Qualcomm's own driver below Vulkan 1.3: the failure names Turnip; another vendor's, or Turnip itself below 1.3, does not
+        String old6xx = all.replace("vk.api=1.4.295", "vk.api=1.1.128") + "gpu.vendor=0x5143\n";
+        Readiness.Check api = find(Readiness.evaluate(Readiness.merge(old6xx, 14.66, 36), List.of()), "Vulkan 1.3 GPU driver");
+        check(api != null && api.status == Readiness.Status.FAIL && api.message.contains("Turnip"), "Adreno below 1.3 on its own driver: " + api);
+        api = find(Readiness.evaluate(Readiness.merge(old6xx.replace("gpu.vendor=0x5143", "gpu.vendor=0x13b5"), 14.66, 36), List.of()), "Vulkan 1.3 GPU driver");
+        check(api != null && api.status == Readiness.Status.FAIL && !api.message.contains("Turnip"), "another vendor: no Turnip hint");
+        api = find(Readiness.evaluate(Readiness.merge(old6xx.replace("driver.id=8", "driver.id=18"), 14.66, 36), List.of()), "Vulkan 1.3 GPU driver");
+        check(api != null && !api.message.contains("Turnip"), "Turnip below 1.3: no Turnip hint");
+
         // No Vulkan facts (no answer, or a host that cannot report): one warning, nothing called missing; the launcher's own facts still checked
         l = Readiness.evaluate(Readiness.merge(null, 15, 32), game);
         check(Readiness.of(l, Readiness.Status.FAIL).size() == 1 && find(l, "Android 13 or newer").status == Readiness.Status.FAIL && find(l, "GPU features").status == Readiness.Status.WARNING, "no facts: " + l);
@@ -117,7 +126,7 @@ public final class ReadinessJvmTest {
 
         // Game settings' state chip: the driver in a few words from the kept facts, the GPU's name from GLES's renderer string
         check("Qualcomm 842.44".equals(Readiness.driverWord(Readiness.facts("driver.id=8\ndriver.version=0x8034a02c"))), "Qualcomm's driver version as its build string shows it");
-        check("Turnip 26.1.0".equals(Readiness.driverWord(Readiness.facts("driver.id=13\ndriver.version=0x6801000"))), "Turnip's Mesa version");
+        check("Turnip 26.1.0".equals(Readiness.driverWord(Readiness.facts("driver.id=18\ndriver.version=0x6801000"))), "Turnip's Mesa version");
         check(Readiness.driverWord(Readiness.facts("driver.id=9\ndriver.version=0x1")) == null && Readiness.driverWord(Readiness.facts("")) == null, "another driver, or none known");
         check("Adreno 840".equals(Readiness.gpuName("Adreno (TM) 840")) && Readiness.gpuName(" ") == null && Readiness.gpuName(null) == null, "the GPU's name");
 

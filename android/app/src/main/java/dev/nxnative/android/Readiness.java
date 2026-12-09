@@ -162,7 +162,7 @@ final class Readiness {
                 if (r.required) { failed.add(r.fact); failed.add("title " + r.title); }
                 String msg = (r.required ? "This device lacks it; this game needs it. " : "Missing: this game runs without it, with less. ")
                         + (r.why.isEmpty() ? "" : r.why.substring(0, 1).toUpperCase(Locale.ROOT) + r.why.substring(1) + ". ")
-                        + "(" + label(r.fact) + " " + shown + ", needs " + r.min + ")";
+                        + "(" + label(r.fact) + " " + shown + ", needs " + r.min + ")" + adrenoApiHint(facts, r.fact);
                 out.add(new Check(r.title, r.required ? Status.FAIL : Status.WARNING, msg, r.fact.equals("ram_gib") ? "memory" : "driver", r.fact));
             }
         }
@@ -259,6 +259,16 @@ final class Readiness {
     static final long VENDOR_QUALCOMM = 0x5143;
 
     /**
+     * The driver's Vulkan version failing on Qualcomm's own driver (driver.id 8) of an Adreno: older Adreno 6xx system drivers report Vulkan 1.1, while Turnip (a custom
+     * driver, Settings › GPU driver) reports 1.3 or newer on Adreno 6xx and later. Keyed on the reported vendor and driver ID, never a name; "" for any other case
+     */
+    static String adrenoApiHint(Map<String, String> f, String fact) {
+        if (!"vk.api".equals(fact) || f == null || !"8".equals(f.getOrDefault("driver.id", "").trim())) return "";
+        try { if (Long.decode(f.getOrDefault("gpu.vendor", "").trim()) != VENDOR_QUALCOMM) return ""; } catch (NumberFormatException e) { return ""; }
+        return " This Adreno's own driver is too old: a Turnip driver (Settings › GPU driver › Install… › Download…) gives Adreno 6xx and newer Vulkan 1.3.";
+    }
+
+    /**
      * Whether the custom drivers the app installs can run on this GPU: they are Adreno drivers (Turnip, Qualcomm's builds) loaded through libadrenotools, so only on
      * a GPU whose reported vendor ID is Qualcomm's. A Mali, Xclipse or PowerVR GPU has its system driver alone. Unknown (no facts): true, as before
      */
@@ -278,7 +288,7 @@ final class Readiness {
         try { v = Long.decode(f.getOrDefault("driver.version", "").trim()); } catch (NumberFormatException e) { return null; }
         switch (f.getOrDefault("driver.id", "").trim()) {
             case "8": return "Qualcomm " + ((v >> 12) & 0x3ff) + "." + (v & 0xfff);   // VK_DRIVER_ID_QUALCOMM_PROPRIETARY
-            case "13": return "Turnip " + ((v >> 22) & 0x3ff) + "." + ((v >> 12) & 0x3ff) + "." + (v & 0xfff);   // VK_DRIVER_ID_MESA_TURNIP
+            case "18": return "Turnip " + ((v >> 22) & 0x3ff) + "." + ((v >> 12) & 0x3ff) + "." + (v & 0xfff);   // VK_DRIVER_ID_MESA_TURNIP
             default: return null;
         }
     }
