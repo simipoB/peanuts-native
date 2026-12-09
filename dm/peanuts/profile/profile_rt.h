@@ -21,6 +21,7 @@
 #define DM_PROFILE_RENDER_CFG_SLOTS 8   // dm/host/render_cfg.h RCFG_MAX
 #define DM_PROFILE_RT_POOL_CAP 4
 #define DM_PROFILE_RT_POOL_TIERS 4   // dm/host/rt_pool.h RTP_TIERS
+#define DM_PROFILE_FPS_HALF_DRAW_CAP 4   // PEANUTS: game.tsv fps_half_draw rows (hle_fpslock.c half_row_t)
 
 // Natural C alignment, not packed (found in review: #pragma pack(1) let call sites take a typed pointer into an unaligned uint64_t field -
 // UB even though AArch64 tolerates the actual load). gen_runtime_profile.py's Packer mirrors these same alignment rules field by field when it writes a
@@ -37,6 +38,8 @@ typedef struct { char build[48]; uint64_t params, pick, budget, preset; } dm_pf_
 // Field names match dm/host/hle_fpslock.c's own steps_row_t exactly (ptr_off, mode, count, nderef, deref), so DM_RUNTIME_PROFILE's lock_find() can point
 // its local steps_row_t-shaped pointer straight at g_profile.fps_steps without a field-by-field translation at that call site.
 typedef struct { char build[48]; uint64_t ptr_off; uint32_t mode, count; uint32_t nderef; uint64_t deref[3]; } dm_pf_fps_steps_t;
+// PEANUTS: a draw-every-other-step flag (game.tsv fps_half_draw; hle_fpslock.c half_row_t): the module that holds it, its build, the byte offset and the bit
+typedef struct { char module[16]; char build[48]; uint64_t off; uint32_t mask, pad; } dm_pf_fps_half_draw_t;
 
 // render_cfg / rt_pool rows: the same fields, in the same order, as dm/host/render_cfg.h rcfg_row_t and dm/host/rt_pool.h rtpool_row_t, with the build/module
 // strings held inline instead of pointed to (loader.c dm_pf_rcfg_rows / dm_pf_rtpool_rows build those host row types over these at first use)
@@ -90,6 +93,7 @@ typedef struct {
     uint32_t tbuf_copy_off;   // PEANUTS: game.tsv tbuf_copy off (vka_draw.c tbuf_view)
     uint32_t sparse_plain_all;   // PEANUTS: profile sparse_plain_all (vka_tex.c storage_mode / vka_tex_mirror_mip)
     uint32_t avc_reorder;   // PEANUTS: game.tsv avc_reorder (movie_avc_android.c open_codec)
+    uint32_t nfps_half_draw; dm_pf_fps_half_draw_t fps_half_draw[DM_PROFILE_FPS_HALF_DRAW_CAP];   // PEANUTS: game.tsv fps_half_draw (hle_fpslock.c half rows)
 } dm_game_profile_t;
 
 // A few checkpoints along the layout (found in review), so a field inserted or resized in the wrong place fails the build here, at the
@@ -105,6 +109,7 @@ _Static_assert(offsetof(dm_game_profile_t, drs_ctl) % 8 == 0, "dm_pf_drs_ctl_t h
 _Static_assert(offsetof(dm_game_profile_t, res_levels) % 8 == 0, "dm_pf_res_levels_t has uint64_t members: must be 8-byte aligned");
 _Static_assert(offsetof(dm_game_profile_t, render_cfg) % 8 == 0, "dm_pf_render_cfg_t has uint64_t members: must be 8-byte aligned");
 _Static_assert(offsetof(dm_game_profile_t, rt_pool) % 8 == 0, "dm_pf_rt_pool_t has uint64_t members: must be 8-byte aligned");
+_Static_assert(offsetof(dm_game_profile_t, fps_half_draw) % 8 == 0, "dm_pf_fps_half_draw_t has a uint64_t member: must be 8-byte aligned");
 _Static_assert(sizeof(dm_game_profile_t) % 8 == 0, "the whole struct must round to its own (8-byte) alignment, like any C array of it would");
 
 extern dm_game_profile_t g_profile;   // the loaded profile; zeroed (all "off"/0/"") until profile_rt_load succeeds

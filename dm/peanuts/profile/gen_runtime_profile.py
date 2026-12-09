@@ -54,6 +54,7 @@ SCALAR = {
     'TBUF_COPY_OFF': ('tbuf_copy_off', 'int'),   # PEANUTS: vka_draw.c tbuf_view (game.tsv tbuf_copy)
     'SPARSE_PLAIN_ALL': ('sparse_plain_all', 'int'),   # PEANUTS: vka_tex.c storage_mode / vka_tex_mirror_mip (game.tsv sparse_plain_all)
     'AVC_REORDER': ('avc_reorder', 'int'),   # PEANUTS: movie_avc_android.c open_codec (game.tsv avc_reorder)
+    'NFPS_HALF_DRAW': ('nfps_half_draw', 'int'),   # PEANUTS: hle_fpslock.c half rows (game.tsv fps_half_draw)
 }
 # PRESENCE: macros header() emits only when the game.tsv key is set (optional; absent means "the host decides some other way", e.g. by SDK version).
 PRESENCE = {'SHARED_FONT_TTF': 'shared_font_ttf', 'NVN_API_MAJOR': 'nvn_api_major', 'NVN_API_MINOR': 'nvn_api_minor'}
@@ -61,7 +62,7 @@ PRESENCE = {'SHARED_FONT_TTF': 'shared_font_ttf', 'NVN_API_MAJOR': 'nvn_api_majo
 # on purpose (see its header comment). Each needs its own literal parser (the C-literal shapes are fixed by game.py, checked against game.py's own
 # tests by check-all below) and a fixed-capacity encoder matching profile_rt.h.
 ARRAY_NAMES = {'MODULES', 'DISPLAY_VERSIONS', 'WINDOW_FN', 'SUBGROUP_ONE_LANE', 'MESH_VEGETATION_CUT', 'MESH_PREPASS_CUT', 'FPS_STEPS', 'DRS_CTL', 'RES_LEVELS',
-               'RENDER_CFG', 'RENDER_QUALITY', 'RT_POOL'}
+               'RENDER_CFG', 'RENDER_QUALITY', 'RT_POOL', 'FPS_HALF_DRAW'}
 
 KNOWN = set(SCALAR) | set(PRESENCE) | ARRAY_NAMES
 
@@ -97,6 +98,7 @@ LAYOUT = [
     ('tbuf_copy_off', 'u32'),   # PEANUTS
     ('sparse_plain_all', 'u32'),   # PEANUTS
     ('avc_reorder', 'u32'),   # PEANUTS
+    ('nfps_half_draw', 'u32'), ('fps_half_draw', 'row[4]:char[16]+char[48]+u64+u32+u32'),   # PEANUTS
 ]
 
 
@@ -202,6 +204,15 @@ def parse_fps_steps(rhs, n):
     return out
 
 
+def parse_fps_half_draw(rhs, n):   # PEANUTS: {"<module>", "<build>", <offset>, <mask>} rows (game.py fps_half_draw)
+    if n == 0: return []
+    out = []
+    for row in split_top(unbrace(rhs))[:n]:
+        p = split_top(unbrace(row))
+        out.append((unq(p[0]), unq(p[1]), as_int(p[2]), as_int(p[3])))
+    return out
+
+
 def parse_drs_ctl(rhs, n):
     if n == 0: return []
     out = []
@@ -226,7 +237,8 @@ def parse_res_levels(rhs, n):
 # unaligned uint64_t field, UB even though AArch64 tolerates the actual load). Packer mirrors the C compiler's own layout rules (each field aligned to its
 # own size, a struct's size rounded up to its own largest member alignment, so an array of structs has uniform stride) - the one thing that must stay in
 # step with profile_rt.h's field order by hand; DM_PROFILE_LAYOUT_SIZE (schema_stamp) and the _Static_assert in profile_rt.c catch the two drifting apart.
-CAPS = dict(modules=8, display_versions=16, window_fn=8, subgroup_one_lane=16, mesh_vegetation_cut=128, mesh_prepass_cut=64, fps_steps=8, drs_ctl=8, res_levels=8, render_cfg=4, rt_pool=4)
+CAPS = dict(modules=8, display_versions=16, window_fn=8, subgroup_one_lane=16, mesh_vegetation_cut=128, mesh_prepass_cut=64, fps_steps=8, drs_ctl=8, res_levels=8, render_cfg=4, rt_pool=4,
+            fps_half_draw=4)   # PEANUTS: fps_half_draw
 
 
 def pad(s, n):
@@ -274,6 +286,11 @@ def row_fps_steps(build, ptr_off, mode, count, offs):
     offs3 = (list(offs) + [0, 0, 0])[:3]
     sub = Packer(); [sub.u64(o) for o in offs3]; b, a = sub.finish()
     p.sub(b, a)
+    return p.finish()
+
+
+def row_fps_half_draw(module, build, off, mask):   # PEANUTS: dm_pf_fps_half_draw_t
+    p = Packer(); p.raw(module, 16); p.raw(build, 48); p.u64(off); p.u32(mask); p.u32(0)
     return p.finish()
 
 
@@ -478,7 +495,11 @@ def build_profile_bytes(g, modules_override=None):
     p.u32(as_int(val('IMAGE_RAW32')))   # PEANUTS
     p.u32(as_int(val('TBUF_COPY_OFF')))   # PEANUTS
     p.u32(as_int(val('SPARSE_PLAIN_ALL')))   # PEANUTS
-    p.u32(as_int(val('AVC_REORDER')))   # PEANUTS
+    p.u32(as_int(val('AVC_REORDER')))
+    nfhd = as_int(val('NFPS_HALF_DRAW')); fhd = parse_fps_half_draw(val('FPS_HALF_DRAW'), nfhd)   # PEANUTS
+    if nfhd > CAPS['fps_half_draw']: sys.exit(f"gen_runtime_profile.py: {g.id}: fps_half_draw has {nfhd} rows, past this script's fixed capacity {CAPS['fps_half_draw']}")
+    p.u32(nfhd)
+    b, a = pack_rows([row_fps_half_draw(*r) for r in fhd], CAPS['fps_half_draw'], row_fps_half_draw('', '', 0, 0)); p.sub(b, a)
 
     out, _ = p.finish()
     return out

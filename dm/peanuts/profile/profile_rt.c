@@ -37,6 +37,8 @@ static const char *check_strings(const dm_game_profile_t *p) {
             return "profile: a display_versions[] entry has no NUL terminator";
     for (unsigned i = 0; i < DM_PROFILE_WINDOW_FN_CAP; i++) if (!has_nul(p->window_fn[i].build, sizeof p->window_fn[i].build)) return "profile: a window_fn[] entry has no NUL terminator";
     for (unsigned i = 0; i < DM_PROFILE_FPS_STEPS_CAP; i++) if (!has_nul(p->fps_steps[i].build, sizeof p->fps_steps[i].build)) return "profile: a fps_steps[] entry has no NUL terminator";
+    for (unsigned i = 0; i < DM_PROFILE_FPS_HALF_DRAW_CAP; i++) if (!has_nul(p->fps_half_draw[i].module, sizeof p->fps_half_draw[i].module) || !has_nul(p->fps_half_draw[i].build, sizeof p->fps_half_draw[i].build)) return "profile: a fps_half_draw[] entry has no NUL terminator";   // PEANUTS
+    if (p->nfps_half_draw > DM_PROFILE_FPS_HALF_DRAW_CAP) return "profile: too many fps_half_draw rows (corrupt or hostile profile.bin)";   // PEANUTS
     for (unsigned i = 0; i < DM_PROFILE_DRS_CTL_CAP; i++) if (!has_nul(p->drs_ctl[i].build, sizeof p->drs_ctl[i].build)) return "profile: a drs_ctl[] entry has no NUL terminator";
     for (unsigned i = 0; i < DM_PROFILE_RES_LEVELS_CAP; i++) if (!has_nul(p->res_levels[i].build, sizeof p->res_levels[i].build)) return "profile: a res_levels[] entry has no NUL terminator";
     for (unsigned i = 0; i < DM_PROFILE_RENDER_CFG_CAP; i++) if (!has_nul(p->render_cfg[i].build, sizeof p->render_cfg[i].build)) return "profile: a render_cfg[] entry has no NUL terminator";

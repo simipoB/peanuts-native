@@ -88,6 +88,8 @@ int main(int argc, char **argv) {
     printf("tex_pool_range=%d\n", (int)p->tex_pool_range);   // PEANUTS
     printf("avc_low_latency=%d\n", (int)p->avc_low_latency);   // PEANUTS
     printf("avc_reorder=%d\n", (int)p->avc_reorder);   // PEANUTS
+    printf("nfps_half_draw=%d\n", (int)p->nfps_half_draw);   // PEANUTS
+    for (int i = 0; i < (int)p->nfps_half_draw; i++) printf("fps_half_draw[%d]=%s,%s,%llu,%llu\n", i, p->fps_half_draw[i].module, p->fps_half_draw[i].build, (unsigned long long)p->fps_half_draw[i].off, (unsigned long long)p->fps_half_draw[i].mask);
     printf("movie_nv12_colorspace=%d\n", (int)p->movie_nv12_colorspace);   // PEANUTS
     printf("sb_gw=%d\n", (int)p->sb_gw);   // PEANUTS
     printf("tbuf_copy_off=%d\n", (int)p->tbuf_copy_off);   // PEANUTS
