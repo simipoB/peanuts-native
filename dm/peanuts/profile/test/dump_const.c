@@ -97,6 +97,7 @@ int main(void) {
     printf("nfps_half_draw=%d\n", (int)DM_GAME_NFPS_HALF_DRAW);   // PEANUTS
     { static const struct { const char *module, *build; unsigned long long off, mask; } fh[] = DM_GAME_FPS_HALF_DRAW;
       for (int i = 0; i < DM_GAME_NFPS_HALF_DRAW; i++) printf("fps_half_draw[%d]=%s,%s,%llu,%llu\n", i, fh[i].module, fh[i].build, fh[i].off, fh[i].mask); }
+    printf("occlusion_split_every=%d\n", (int)DM_GAME_OCCLUSION_SPLIT_EVERY); printf("languages=%s\n", DM_GAME_LANGUAGES);   // PEANUTS
     printf("movie_nv12_colorspace=%d\n", (int)DM_GAME_MOVIE_NV12_COLORSPACE);   // PEANUTS
     printf("sb_gw=%d\n", (int)DM_GAME_SB_GW);   // PEANUTS
     printf("tbuf_copy_off=%d\n", (int)DM_GAME_TBUF_COPY_OFF);   // PEANUTS

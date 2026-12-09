@@ -55,6 +55,7 @@ SCALAR = {
     'SPARSE_PLAIN_ALL': ('sparse_plain_all', 'int'),   # PEANUTS: vka_tex.c storage_mode / vka_tex_mirror_mip (game.tsv sparse_plain_all)
     'AVC_REORDER': ('avc_reorder', 'int'),   # PEANUTS: movie_avc_android.c open_codec (game.tsv avc_reorder)
     'NFPS_HALF_DRAW': ('nfps_half_draw', 'int'),   # PEANUTS: hle_fpslock.c half rows (game.tsv fps_half_draw)
+    'OCCLUSION_SPLIT_EVERY': ('occlusion_split_every', 'int'), 'LANGUAGES': ('languages', 'str'),   # PEANUTS: vka_exec.c oq_report, hle_oe.c dm_lang_limit
 }
 # PRESENCE: macros header() emits only when the game.tsv key is set (optional; absent means "the host decides some other way", e.g. by SDK version).
 PRESENCE = {'SHARED_FONT_TTF': 'shared_font_ttf', 'NVN_API_MAJOR': 'nvn_api_major', 'NVN_API_MINOR': 'nvn_api_minor'}
@@ -99,6 +100,7 @@ LAYOUT = [
     ('sparse_plain_all', 'u32'),   # PEANUTS
     ('avc_reorder', 'u32'),   # PEANUTS
     ('nfps_half_draw', 'u32'), ('fps_half_draw', 'row[4]:char[16]+char[48]+u64+u32+u32'),   # PEANUTS
+    ('occlusion_split_every', 'u32'), ('languages', 'char[160]'),   # PEANUTS
 ]
 
 
@@ -500,6 +502,7 @@ def build_profile_bytes(g, modules_override=None):
     if nfhd > CAPS['fps_half_draw']: sys.exit(f"gen_runtime_profile.py: {g.id}: fps_half_draw has {nfhd} rows, past this script's fixed capacity {CAPS['fps_half_draw']}")
     p.u32(nfhd)
     b, a = pack_rows([row_fps_half_draw(*r) for r in fhd], CAPS['fps_half_draw'], row_fps_half_draw('', '', 0, 0)); p.sub(b, a)
+    p.u32(as_int(val('OCCLUSION_SPLIT_EVERY'))); p.raw(unq(val('LANGUAGES')), 160)   # PEANUTS
 
     out, _ = p.finish()
     return out

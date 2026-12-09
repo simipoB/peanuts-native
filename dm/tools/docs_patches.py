@@ -187,6 +187,10 @@ SWITCH_BINDING = [
      'why': 'a loss of detail chosen for a game that does not fit a device otherwise'}),
     ('occlusion_split_pass', 'on', {'what': 'split Qualcomm depth passes after counted occlusion queries', 'now': 'game', 'goal': 'host', 'purpose': 'rendering',
      'why': 'separate passes restore disappearing cave geometry on Qualcomm 891.14. The exact interaction between the queries and the depth attachment remains open'}),
+    ('occlusion_split_every', '', {'what': 'the Qualcomm occlusion split closes the depth pass at only every n-th report', 'now': 'game', 'goal': 'host', 'purpose': 'frame rate',
+     'why': 'every 3rd keeps the geometry in play on an Adreno 830 at a fraction of the store / reload rounds (every 4th still drops single distant objects for a frame); the number was measured on this game, and the cause it works around is open'}),
+    ('languages', '', {'what': "the languages the game ships: another language becomes the nearest it has", 'now': 'game', 'goal': 'host', 'purpose': 'runtime',
+     'why': "a console gives a game a language of its control data (NACP), which a .nup does not carry: the list comes from the package's own data when the control data can be read (a phone's Thai reached a game that has none)"}),
     ('event_wait', 'off', {'what': 'GPU event and sync waits across queues passed on the Vulkan replay', 'now': 'game', 'goal': 'host', 'purpose': 'frame rate',
      'why': 'parked waits cost this game a third of its frame rate and lose the device on Turnip V39; waits that cost no extra submissions would let every game keep them'}),
     ('image_raw32', '', {'what': 'integer-class shader images over 4-byte textures viewed as raw R32', 'now': 'game', 'goal': 'host', 'purpose': 'rendering',   # PEANUTS
