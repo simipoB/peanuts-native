@@ -91,6 +91,7 @@ int main(int argc, char **argv) {
     printf("nfps_half_draw=%d\n", (int)p->nfps_half_draw);   // PEANUTS
     for (int i = 0; i < (int)p->nfps_half_draw; i++) printf("fps_half_draw[%d]=%s,%s,%llu,%llu\n", i, p->fps_half_draw[i].module, p->fps_half_draw[i].build, (unsigned long long)p->fps_half_draw[i].off, (unsigned long long)p->fps_half_draw[i].mask);
     printf("occlusion_split_every=%d\n", (int)p->occlusion_split_every); printf("languages=%s\n", p->languages);   // PEANUTS
+    printf("occlusion_stop=%d\n", (int)p->occlusion_stop); printf("place_coalesce_pct=%d\n", (int)p->place_coalesce_pct); printf("turnip_env=%s\n", p->turnip_env);   // PEANUTS
     printf("movie_nv12_colorspace=%d\n", (int)p->movie_nv12_colorspace);   // PEANUTS
     printf("sb_gw=%d\n", (int)p->sb_gw);   // PEANUTS
     printf("tbuf_copy_off=%d\n", (int)p->tbuf_copy_off);   // PEANUTS

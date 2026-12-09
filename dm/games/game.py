@@ -207,6 +207,12 @@ def header(g):
     if oqs not in ('on', 'off'): sys.exit(f'{g.id}: occlusion_split_pass must be on or off: {oqs}')
     oqe = g.get('occlusion_split_every', '1')   # Android, with occlusion_split_pass: close the depth pass at every n-th such report (vka_exec.c oq_report; DM_VK_OQ_SPLIT_EVERY overrides)
     if not oqe.isdigit() or not 1 <= int(oqe) <= 64: sys.exit(f'{g.id}: occlusion_split_every must be a whole number from 1 to 64: {oqe}')
+    oqt = g.get('occlusion_stop', 'off')   # Android: occlusion counting stops at a samples-passed report until the next reset (vka_exec.c oq_report; DM_VK_OQ_STOP overrides)
+    if oqt not in ('on', 'off'): sys.exit(f'{g.id}: occlusion_stop must be on or off: {oqt}')
+    pcp = g.get('place_coalesce_pct', '')   # Android: the share of vm.max_map_count from which contiguous placed segments are joined (vka_mem.c coalesce_pressure; DM_VK_COALESCE_PCT overrides): unset = the host's 40
+    if pcp and not (pcp.isdigit() and int(pcp) <= 100): sys.exit(f'{g.id}: place_coalesce_pct must be a percentage from 0 (joined always) to 100: {pcp}')
+    tenv = ' '.join(g.get('turnip_env', '').split())   # Turnip's own variables for this game (vka_driver.c turnip_env; the environment's win): NAME=value ...
+    if any(not re.fullmatch(r'(TU|FD|IR3|MESA)_[A-Z0-9_]+=[A-Za-z0-9_,.:+=-]+', w) for w in tenv.split()) or len(tenv) > 200: sys.exit(f'{g.id}: turnip_env takes NAME=value words of Mesa variables (TU_, FD_, IR3_, MESA_), 200 characters at most: {tenv}')
     avl = g.get('avc_low_latency', 'off')   # PEANUTS: Android: H.264 movies whose output order is their decode order on MediaCodec's low latency (movie_avc_android.c open_codec)
     if avl not in ('on', 'off'): sys.exit(f'{g.id}: avc_low_latency must be on or off: {avl}')   # PEANUTS
     avr = g.get('avc_reorder', '0')   # PEANUTS: Android: max_num_reorder_frames given to MediaCodec for an H.264 SPS without bitstream_restriction (movie_avc_android.c open_codec); 0 = the stream's own
@@ -513,6 +519,9 @@ def header(g):
          f'#define DM_GAME_OCCLUSION_SPLIT_PASS {int(oqs == "on")}',
          f'#define DM_GAME_OCCLUSION_SPLIT_EVERY {int(oqe)}',
          f'#define DM_GAME_LANGUAGES {q(" ".join(langs))}',
+         f'#define DM_GAME_OCCLUSION_STOP {int(oqt == "on")}',
+         f'#define DM_GAME_PLACE_COALESCE_PCT {int(pcp) if pcp else -1}',
+         f'#define DM_GAME_TURNIP_ENV {q(tenv)}',
          f'#define DM_GAME_TEX_POOL_RANGE {int(tpr)}',   # PEANUTS
          f'#define DM_GAME_EVENT_WAIT {int(evw == "on")}',
          f'#define DM_GAME_GPU_TS_SEGMENT {int(gts == "segment")}',

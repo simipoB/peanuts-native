@@ -56,6 +56,7 @@ SCALAR = {
     'AVC_REORDER': ('avc_reorder', 'int'),   # PEANUTS: movie_avc_android.c open_codec (game.tsv avc_reorder)
     'NFPS_HALF_DRAW': ('nfps_half_draw', 'int'),   # PEANUTS: hle_fpslock.c half rows (game.tsv fps_half_draw)
     'OCCLUSION_SPLIT_EVERY': ('occlusion_split_every', 'int'), 'LANGUAGES': ('languages', 'str'),   # PEANUTS: vka_exec.c oq_report, hle_oe.c dm_lang_limit
+    'OCCLUSION_STOP': ('occlusion_stop', 'int'), 'PLACE_COALESCE_PCT': ('place_coalesce_pct', 'int'), 'TURNIP_ENV': ('turnip_env', 'str'),   # PEANUTS: vka_exec.c, vka_mem.c, vka_driver.c
 }
 # PRESENCE: macros header() emits only when the game.tsv key is set (optional; absent means "the host decides some other way", e.g. by SDK version).
 PRESENCE = {'SHARED_FONT_TTF': 'shared_font_ttf', 'NVN_API_MAJOR': 'nvn_api_major', 'NVN_API_MINOR': 'nvn_api_minor'}
@@ -101,6 +102,7 @@ LAYOUT = [
     ('avc_reorder', 'u32'),   # PEANUTS
     ('nfps_half_draw', 'u32'), ('fps_half_draw', 'row[4]:char[16]+char[48]+u64+u32+u32'),   # PEANUTS
     ('occlusion_split_every', 'u32'), ('languages', 'char[160]'),   # PEANUTS
+    ('occlusion_stop', 'u32'), ('place_coalesce_pct', 'u32'), ('turnip_env', 'char[256]'),   # PEANUTS
 ]
 
 
@@ -503,6 +505,7 @@ def build_profile_bytes(g, modules_override=None):
     p.u32(nfhd)
     b, a = pack_rows([row_fps_half_draw(*r) for r in fhd], CAPS['fps_half_draw'], row_fps_half_draw('', '', 0, 0)); p.sub(b, a)
     p.u32(as_int(val('OCCLUSION_SPLIT_EVERY'))); p.raw(unq(val('LANGUAGES')), 160)   # PEANUTS
+    p.u32(as_int(val('OCCLUSION_STOP'))); p.u32(as_int(val('PLACE_COALESCE_PCT'))); p.raw(unq(val('TURNIP_ENV')), 256)   # PEANUTS
 
     out, _ = p.finish()
     return out

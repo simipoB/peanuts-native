@@ -95,6 +95,7 @@ typedef struct {
     uint32_t avc_reorder;   // PEANUTS: game.tsv avc_reorder (movie_avc_android.c open_codec)
     uint32_t nfps_half_draw; dm_pf_fps_half_draw_t fps_half_draw[DM_PROFILE_FPS_HALF_DRAW_CAP];   // PEANUTS: game.tsv fps_half_draw (hle_fpslock.c half rows)
     uint32_t occlusion_split_every; char languages[160];   // PEANUTS: game.tsv occlusion_split_every (vka_exec.c oq_report), languages (hle_oe.c dm_lang_limit)
+    uint32_t occlusion_stop; int32_t place_coalesce_pct; char turnip_env[256];   // PEANUTS: game.tsv occlusion_stop (vka_exec.c), place_coalesce_pct (vka_mem.c; -1 unset), turnip_env (vka_driver.c)
 } dm_game_profile_t;
 
 // A few checkpoints along the layout (found in review), so a field inserted or resized in the wrong place fails the build here, at the
