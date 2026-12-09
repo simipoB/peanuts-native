@@ -652,9 +652,20 @@ static vka_img *img_create_(const tex_t *t, const vka_fmt *f, uint32_t base, int
     if (zs) fl |= VK_IMAGE_CREATE_ALIAS_BIT;
     if (g_rswant) { im->w = vkrs_dim(im->w, vka_rs_q); im->h = vkrs_dim(im->h, vka_rs_q); im->rsc = 1; zs = 0; fl &= ~(VkImageCreateFlags)VK_IMAGE_CREATE_ALIAS_BIT; }   // PEANUTS: a scaled render target (vka_resscale.inc): its format list above is the texture's own size's, so it shares as before
     VkImageType it = is3d ? VK_IMAGE_TYPE_3D : VK_IMAGE_TYPE_2D;
-    VkImageFormatProperties ip;
-    for (int k = 0; k < 3 && vk.vkGetPhysicalDeviceImageFormatProperties(V.pd, f->vk, it, VK_IMAGE_TILING_OPTIMAL, u, fl, &ip); k++)
+    VkImageFormatProperties ip; VkResult ipr = VK_ERROR_FORMAT_NOT_SUPPORTED;
+    for (int k = 0; k < 3 && (ipr = vk.vkGetPhysicalDeviceImageFormatProperties(V.pd, f->vk, it, VK_IMAGE_TILING_OPTIMAL, u, fl, &ip)); k++)
         u &= k == 0 ? ~(VkImageUsageFlags)VK_IMAGE_USAGE_STORAGE_BIT : ~(VkImageUsageFlags)(VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT);
+    // A sample count the format does not take with this usage: NVN allows 8 (and the Tegra X1 draws it), Adreno's drivers (Qualcomm's and Turnip) report 1, 2 and 4 only,
+    // so an 8x target was an invalid vkCreateImage there (refused, or undefined on a driver that does not check). The image takes the largest count below it the format
+    // takes, never 1: the pass, its pipelines and resolves follow the image's own count (vka_draw.c R.samples, vka_exec.c), and a shader's multisampled texture stays one
+    if (!ipr && im->samples > 1 && !(ip.sampleCounts & im->samples)) {
+        uint32_t s = im->samples; while (s > 2 && !(ip.sampleCounts & s)) s >>= 1;
+        if (ip.sampleCounts & s) {
+            static _Atomic int n; if (atomic_fetch_add(&n, 1) < 8)
+                VLOG("texture serial %llu format %#x (VkFormat %d): %u samples are not taken by the device (sample counts %#x), made with %u", (unsigned long long)t->serial, d->format, f->vk, im->samples, ip.sampleCounts, s);
+            im->samples = s;
+        }
+    }
     im->usage = u; im->cflags = fl; im->nvf = (uint32_t)nfl; memcpy(im->vf, fls, sizeof im->vf);   // (fls: 2 + VKFL_MAX entries, as vf)
     VkImageCreateInfo ci = {VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO, .pNext = nfl ? &fli : NULL, .flags = fl, .imageType = it, .format = f->vk, .extent = {im->w, im->h, im->depth}, .mipLevels = im->levels,
         .arrayLayers = im->layers, .samples = (VkSampleCountFlagBits)im->samples, .tiling = VK_IMAGE_TILING_OPTIMAL, .usage = u, .initialLayout = VK_IMAGE_LAYOUT_UNDEFINED};

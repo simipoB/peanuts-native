@@ -157,6 +157,13 @@ The replay on Metal (`dm/gfx/nvn/nvn_mtl.m`) and the Vulkan and OpenGL layers. E
 - **Found on:** [Super Monkey Ball Banana Rumble](../../dm/games/010031F019294000/README.md#files-and-shaders): URP's `CopyDepth` (`a3d53d20b89e6015`) reads the multisample depth buffer at the title.
 - **Check:** `make -C dm/gfx/tests GAME=<id> check_t_ms_slot`: the reflection of each multisample type, the multisample dummies of every pixel class, the 1D dummy beside the multisample array's, and a kernel reading the float, uint and depth dummies through multisample arguments under Metal API validation (all samples 0).
 
+### A sample count the device does not take (Android)
+
+- **Symptom:** a multisampled render target is missing (`[RED] texture serial … samples 8: vkCreateImage …`), or undefined behaviour on a driver that does not check the create info.
+- **Cause:** NVN takes 8 samples (the Tegra X1 draws them), while Adreno's drivers, Qualcomm's and Turnip, report sample counts 1, 2 and 4. `vka_tex.c` `img_create` asked `vkGetPhysicalDeviceImageFormatProperties` for the usage it could have but not whether the format takes the texture's sample count.
+- **Fix:** general, in the host: when the format does not take the count at that usage, the image is made with the largest count below it that it takes (never 1, so a shader's multisampled texture stays one), and the log says so (`… samples are not taken by the device (sample counts …), made with …`, the first 8). The pass, its pipelines and resolves follow the image's own count (`vka_draw.c` `R.samples`, `vka_exec.c`). A device that takes the count is unchanged.
+- **Found on:** by reading the code (2026-12-09); not yet seen in a game's log. Not run on a device.
+
 ### Integer views for images a shader declares uint or int
 
 - **Symptom:** translucent UI (frosted text bands, button guides, dialog headers) yellow and white.
