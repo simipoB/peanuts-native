@@ -40,6 +40,9 @@ run: $(B)/t_language $(B)/t_motion $(B)/t_heap_size $(B)/t_touch $(B)/t_gesture 
 	TMPDIR="$(abspath $(B))" $(B)/t_mk8_cups   # PEANUTS: Mario Kart 8 Deluxe 4.0.1's extra cups
 	$(B)/t_mk8_hud   # PEANUTS: Mario Kart 8 Deluxe 4.0.1's race HUD speedometer
 	$(B)/t_oot_wide
+	$(B)/t_oot_shadow
+	$(B)/t_oot_foliage
+	$(B)/t_oot_fog
 	$(B)/t_dkb_wide
 	$(B)/t_mkw_wide
 	$(B)/t_mtf_size
@@ -819,6 +822,16 @@ $(B)/t_mtf_wide: t_mtf_wide.c ../android/mtf_wide.c ../android/wide_shape.h ../h
 run: $(B)/t_oot_wide
 $(B)/t_oot_wide: t_oot_wide.c ../android/oot_wide.c ../android/wide_shape.h ../hle.h ../dm.h $(GAME_H) | $(B)
 	$(CLANG) -O1 -g -Wno-unused-function -I.. $(GINC) -o $@ t_oot_wide.c -lm -pthread
+run: $(B)/t_oot_shadow
+$(B)/t_oot_shadow: t_oot_shadow.c ../android/oot_shadow.c ../hle.h ../dm.h $(GAME_H) | $(B)
+	$(CLANG) -O1 -g -Wno-unused-function -I.. $(GINC) -o $@ t_oot_shadow.c -lm -pthread
+run: $(B)/t_oot_foliage
+$(B)/t_oot_foliage: t_oot_foliage.c ../android/oot_foliage.c ../hle.h ../dm.h $(GAME_H) | $(B)
+	$(CLANG) -O1 -g -Wno-unused-function -I.. $(GINC) -o $@ t_oot_foliage.c -lm -pthread
+
+run: $(B)/t_oot_fog
+$(B)/t_oot_fog: t_oot_fog.c ../android/oot_fog.c ../hle.h ../dm.h $(GAME_H) | $(B)
+	$(CLANG) -O1 -g -Wno-unused-function -I.. $(GINC) -o $@ t_oot_fog.c -lm -pthread
 
 run: $(B)/t_dkb_wide
 $(B)/t_dkb_wide: t_dkb_wide.c ../android/dkb_wide.c ../android/wide_shape.h ../hle.h ../dm.h $(GAME_H) | $(B)
