@@ -1522,8 +1522,12 @@ static int join_alias(int k0, int k1, seglist *l) {
 // replay thread with the queue idle: Kirby and the Forgotten Land places its 1.4 GiB pool in 16 MiB parts as the player walks, and joining them (up to 256 MiB, 32 a
 // submission) held the frame 100-700 ms at the same two spots of the first path at 7 % of the limit (130,000-770,000 page faults on the replay thread, 2026-11-13).
 // Ocarina of Time's thousands of small pools, which the joins are for, pass the share long before the 75 % budget. Not counted yet (the first count, DM_VK_MAPS=0): no joins
+#ifndef DM_GAME_PLACE_COALESCE_PCT
+#define DM_GAME_PLACE_COALESCE_PCT -1   // (the replay tools: no game profile)
+#endif
+// The profile's place_coalesce_pct (Orbitals: 0, joined always; Banana Native): the share of vm.max_map_count from which contiguous placed segments are joined; DM_VK_COALESCE_PCT overrides
 static int coalesce_pressure(void) {
-    int pct = VKA_ENV("DM_VK_COALESCE_PCT", 40); if (pct <= 0) return 1;
+    int pct = VKA_ENV("DM_VK_COALESCE_PCT", DM_GAME_PLACE_COALESCE_PCT >= 0 ? DM_GAME_PLACE_COALESCE_PCT : 40); if (pct <= 0) return 1;   // PEANUTS: the profile's place_coalesce_pct (Banana Native)
     int n = atomic_load(&g_maps_n), mx = atomic_load(&g_maps_max);
     return n > 0 && mx > 0 && (int64_t)n * 100 >= (int64_t)mx * pct;
 }

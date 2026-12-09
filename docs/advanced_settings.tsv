@@ -307,9 +307,18 @@ DM_OODLE_OOZ	internal	Diagnostics			text			both						Mac or iOS only
 DM_OODLE_OOZ_LIB	developer	Diagnostics			text			both						
 DM_OODLE_OOZ_USED	internal	Diagnostics			text			both						set by the shader split for its own workers
 DM_OODLE_SERVE	developer	Game			text			both						
+DM_OOT_DRAW_DISTANCE	friendly	Graphics	Draw distance	the game is slow in a field or town (a shorter distance draws less)	choice	Long (300)=300;Medium (150)=150;Short (80)=80;Very short (40)=40	Full (the game's own)	game	Far scenery is cut off and appears as you walk; fields show a plain horizon.			0400486024DEC000	slow;fps;lag	
+DM_OOT_FOG_ATTEN	developer	Game			text			both						
+DM_OOT_FOG_AT_CUT	friendly	Graphics	Fog at the cut	a short Draw distance leaves a hard horizon where scenery is cut off (haze hides it)	choice	Light=1;Medium=2;Strong=3	Off (the game's own fog)	game	Works only with a Draw distance set. Far scenery fades into haze; Medium and Strong make distant hills bluish and also fog reflections.			0400486024DEC000	horizon;fog;pop-in	
+DM_OOT_FOG_DENSITY	developer	Game			text			both						
+DM_OOT_FOG_START_PCT	developer	Game			text			both						
+DM_OOT_FOLIAGE_DISTANCE	friendly	Graphics	Foliage distance	the game is slow where there is grass, bushes or trees (a shorter distance draws less of them)	choice	Long (75%)=75;Medium (50%)=50;Short (35%)=35	Full (the game's own)	game	Grass, bushes and small trees end nearer and appear as you walk.			0400486024DEC000	slow;fps;lag	
 DM_OOT_FPS_UNLOCK	developer	Performance			text			both						
+DM_OOT_LOD_SCALE	friendly	Graphics	Model detail distance	the game is slow in a town or field (models switch to simpler versions nearer)	choice	A little nearer (0.75)=0.75;Nearer (0.5)=0.5;Much nearer (0.3)=0.3	Full (the game's own)	game	Distant people, buildings and props look simpler and may change as you walk closer.			0400486024DEC000	slow;fps;lag	
 DM_OOT_MAX_RESOLUTION	developer	Game			text			both						
+DM_OOT_SHADOW_RANGE	friendly	Graphics	Shadow range	the game is slow in a field or town (a shorter range draws fewer shadow casters)	choice	Long (500)=500;Medium (200)=200;Short (100)=100;Very short (50)=50	Full (the game's own)	game	Shadows end nearer to Link; at Short and Very short distant shadows stop at a line.			0400486024DEC000	slow;fps;lag	
 DM_OOT_TEXTURE_POOL_X2	developer	Memory			text			both						
+DM_OOT_WIDE_KEEP	developer	Diagnostics			text			both						
 DM_OPMODE	developer	Game			text			both						
 DM_OPTION_PATCHES	developer	Game			text			both						
 DM_OPUS_DUMP	developer	Diagnostics			text			both						
@@ -675,7 +684,9 @@ DM_VK_NO_OCCLUSION	developer	Graphics			text			both
 DM_VK_OCCLUSION	developer	Graphics			text			both						
 DM_VK_ONE_LANE	developer	Graphics			text		The game profile's one-lane shaders with Qualcomm's driver, none with others	both						
 DM_VK_ONE_LANE_BASE	developer	Graphics			text			both						
+DM_VK_OQ_SPLIT_EVERY	developer	Diagnostics			text			both						
 DM_VK_OQ_SPLIT_PASS	developer	Diagnostics			text		1 with Qualcomm's driver when the game profile asks for it, 0 otherwise	both						
+DM_VK_OQ_STOP	developer	Graphics			text			both						
 DM_VK_OVERLAY	developer	Graphics			text			both						
 DM_VK_PACE_LOG	developer	Diagnostics			text			both						
 DM_VK_PACE_PANEL	developer	Performance			text			both						

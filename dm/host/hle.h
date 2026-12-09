@@ -72,6 +72,15 @@ void dm_focus_set(int st);
 void dm_applet_enter(const char *name);
 void dm_applet_leave(void);
 static inline void dm_applet_leave_(const char *const *name) { (void)name; dm_applet_leave(); }
+// DM_ONLINE=1 (a game's "Online events" option, Banana Native's): the network services report an internet connection (nifm: available, an address; the network clock task and
+// the network clock: the user clock's time). Nothing reaches a network: every socket call still fails. A game that shows an event only when it believes it is online (Pokopia:
+// Apples to Applin) then starts it. Read once per translation unit
+static inline int dm_online(void) {
+    static int v = -1;
+    if (v < 0) { const char *e = getenv("DM_ONLINE"); v = e && *e && strcmp(e, "0") != 0; }
+    return v;
+}
+int64_t dm_time_user_now(void);   // hle_time.c: the user clock's time (DM_TIME's fixed time when set), which the network clock reads with DM_ONLINE=1
 #define DM_APPLET(name) const char *const dm_applet_ __attribute__((cleanup(dm_applet_leave_))) = (name); dm_applet_enter(dm_applet_)
 // Audio pause / resume following the lifecycle (called by the front end on going to background / returning to foreground)
 extern uint8_t *dm_fps_state;   // frame step state page (loader.c install_fps_state): +0 float target fps, +4 movie flag (dm_movie_playing, written by the host at each present: Tears of the Kingdom's step stub caps its first, undecided steps by it), +0x10 float render scale, +0x18 double game seconds stepped; NULL when the build has none

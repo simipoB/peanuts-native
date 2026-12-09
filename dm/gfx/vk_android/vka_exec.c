@@ -226,6 +226,14 @@ static uint64_t g_oq_head, g_oq_seg0;           // the next query's sequence num
 static _Atomic uint64_t g_oq_ready;             // queries below it are reset and may begin (the completion thread moves it on)
 static uint64_t g_oq_acc; static pthread_mutex_t g_oq_mu = PTHREAD_MUTEX_INITIALIZER;   // the running count (post_run; vka_fence_cpu may run a submission's effects on another thread)
 static uint64_t g_oqs_reset, g_oqs_rep, g_oqs_const, g_oqs_q, g_oqs_full, g_oqs_skip, g_oqs_fly; static _Atomic uint64_t g_oqs_unav, g_oqs_zero;   // statistics (oq_stats)
+#ifndef DM_GAME_OCCLUSION_STOP
+#define DM_GAME_OCCLUSION_STOP 0   // (a game_profile.h made before the key)
+#endif
+// Counting stops at a report until the next reset (the profile's occlusion_stop, Orbitals; DM_VK_OQ_STOP overrides, live): a game that resets before each queried group of draws and reports after it (Orbitals,
+// Ocarina of Time) never reads what the draws between a report and the next reset add, yet every pass among them began a query (Orbitals: ~240 a frame, the rest of the frame
+// after its occlusion pass). While held, the draws are only counted; a report that comes before a reset (a game that reads a running count) counts them 1 sample each, as
+// visible, and from then on counting goes on after a report, as before 2026-11-16. After nxnative 0de2ac2e (Metal), which looks ahead in the submission for a later report
+static int g_oq_held, g_oq_nostop; static uint32_t g_oq_held_draws; static uint64_t g_oqs_held, g_oqs_heldlost;
 static int oq_on(void) {
     if (g_oq >= 0) return g_oq;
     g_oq = 0;
@@ -255,6 +263,7 @@ static void oq_close(void) { if (g_oq_open) { g_oq_open = 0; oq_rec((uint32_t)((
 void vka_oq_pass_end(void) { oq_close(); }   // vka_draw.c: the pass ends, or a clear is recorded inside it
 void vka_oq_draw(void) {   // vka_draw.c: a draw about to be recorded in the open pass; while counting, the pass's first draw (or the first after a report or a clear) begins a query
     if (!g_oq_count || g_oq_open || !g_cb) return;
+    if (g_oq_held) { g_oq_held_draws++; g_oqs_held++; return; }   // counting stopped at a report: no query until the next reset (or a report before it)
     uint64_t ready = atomic_load_explicit(&g_oq_ready, memory_order_acquire);
     if (g_oq_head >= ready) { g_oq_lost++; g_oqs_full++; return; }   // the ring is full: this draw counts 1
     if (g_oq_head + 1 - (ready - OQ_N) > g_oqs_fly) g_oqs_fly = g_oq_head + 1 - (ready - OQ_N);
@@ -265,20 +274,35 @@ static void oq_reset(void) {   // OP_RESET_COUNTER(SAMPLES_PASSED)
     if (!oq_on()) return;
     oq_close(); vka_draw_run_break();
     if (g_oq_head > g_oq_seg0 && g_cb) post((pop){6, 0, 0, 0, 0, g_oq_seg0, g_oq_head});   // the queries since the last report: no report reads them (after a hang they are not given back)
-    g_oq_seg0 = g_oq_head; g_oq_count = 1; g_oq_fresh = 1; g_oq_lost = 0;
+    g_oq_seg0 = g_oq_head; g_oq_count = 1; g_oq_fresh = 1; g_oq_lost = 0; g_oq_held = 0; g_oq_held_draws = 0;
 }
 static int oq_report(uint64_t ad, uint32_t t) {   // OP_REPORT_COUNTER(SAMPLES_PASSED): 1 = counted (its segment goes to the completion thread), 0 = the constant 1
     g_oqs_rep++;
     if (!oq_on() || !g_oq_count) { g_oqs_const++; return 0; }
     // No command buffer (a GPU hang: its effects run at once on the CPU, vka_fence_cpu): the constant 1, not an empty segment's 0; the segment stays open for the next counted report
     if (!g_cb) { g_oqs_const++; return 0; }
+    if (g_oq_held) {   // a report with no reset since the last one: the draws between were not counted (counting had stopped): 1 sample each, and it no longer stops
+        g_oq_lost += g_oq_held_draws; g_oqs_heldlost += g_oq_held_draws;
+        if (!g_oq_nostop) { g_oq_nostop = 1; VLOG("occlusion queries: a samples-passed report came after another with no reset between: the %u draws since counted 1 sample each; "
+                                                  "from now on counting goes on after a report (as with DM_VK_OQ_STOP=0)", g_oq_held_draws); }
+        g_oq_held = 0; g_oq_held_draws = 0;
+    }
     // On Qualcomm 891.14, closing the depth pass after a counted query keeps Ocarina of Time's cave geometry stable.
     // Store and reload the attachments through vka_rp_end. The reported count and its completion fence still use the regular query path.
     int split = g_oq_open && vka_rp_depth(NULL, NULL) &&
                 VKA_ENV("DM_VK_OQ_SPLIT_PASS", DM_GAME_OCCLUSION_SPLIT_PASS && V.driver_id == VK_DRIVER_ID_QUALCOMM_PROPRIETARY);
+    // Each split stores and reloads the pass's attachments, which a tiler pays for in full: Hyrule Field reports about 1,600 times a frame.
+    // The profile's occlusion_split_every (DM_VK_OQ_SPLIT_EVERY overrides, live) closes the pass at only every n-th report that would split;
+    // Ocarina of Time on an Adreno 830 keeps its geometry at 4 (README, cave geometry). The count runs across passes, as measured.
+    static uint32_t s_oq_since_split;
+    if (split) {
+        int every = VKA_ENV("DM_VK_OQ_SPLIT_EVERY", DM_GAME_OCCLUSION_SPLIT_EVERY);
+        if (every > 1 && ++s_oq_since_split < (uint32_t)every) split = 0; else s_oq_since_split = 0;
+    }
     oq_close(); vka_draw_run_break();   // (draws after it begin a new query; an instanced run is not extended across the report, even with no query open)
     post((pop){5, (uint32_t)g_oq_fresh, g_oq_lost, t, ad, g_oq_seg0, g_oq_head});
     g_oq_seg0 = g_oq_head; g_oq_fresh = 0; g_oq_lost = 0;
+    if (!g_oq_nostop && VKA_ENV("DM_VK_OQ_STOP", DM_GAME_OCCLUSION_STOP)) g_oq_held = 1;   // until the next reset (or a report before it)
     if (split) vka_rp_end();
     return 1;
 }

@@ -188,8 +188,11 @@ HLE_FORCE("_ZN2nn3ngc15ProfanityFilter11SetMaskModeENS1_8MaskModeE", "profanity 
 HLE_FORCE("_ZN2nn3ngc15ProfanityFilter8FinalizeEv", "profanity filter shutdown; the host mounted no word list", void, h_ngc_Fini, void *self) { (void)self; }
 
 // ---------- nsd server name resolution / pctl free communication: networking, out of scope ----------
-HLE_FORCE("_ZN2nn3nsd7ResolveEPNS0_4FqdnERKS1_", "server name resolution, networking out of scope; cut", Result, h_nsd_Resolve, void *out, const void *in) { (void)out; (void)in; return RES_FAIL; }
-HLE_FORCE("_ZN2nn3nsd9ResolveExEPNS0_4FqdnERKS1_", "server name resolution, networking out of scope; cut", Result, h_nsd_ResolveEx, void *out, const void *in) { (void)out; (void)in; return RES_FAIL; }
+// Offline, cut: fails. DM_ONLINE=1 (hle.h dm_online): succeeds with the name unchanged (nn::nsd::Fqdn: 256 bytes of text), as the service does for a name its setting file
+// does not rename; the socket calls that follow still fail, so nothing is sent
+static Result nsd_resolve(void *out, const void *in) { if (!dm_online() || !out || !in) return RES_FAIL; if (out != in) memcpy(out, in, 256); return RES_OK; }
+HLE_FORCE("_ZN2nn3nsd7ResolveEPNS0_4FqdnERKS1_", "server name resolution: offline, fails; DM_ONLINE=1, the name unchanged", Result, h_nsd_Resolve, void *out, const void *in) { return nsd_resolve(out, in); }
+HLE_FORCE("_ZN2nn3nsd9ResolveExEPNS0_4FqdnERKS1_", "server name resolution: offline, fails; DM_ONLINE=1, the name unchanged", Result, h_nsd_ResolveEx, void *out, const void *in) { return nsd_resolve(out, in); }
 // bool arguments only look at the low 8 bits; returns bool
 // The permission query answers as TryBegin / IsFreeCommunicationAvailable do: the SDK's version calls the pctl service (pctl::detail::ipc::GetService), which the host never opens (DRAGON QUEST XI S imports it; from PR #38)
 // With a co-op node (DM_COOP set, hle_coop.c): communication with others is allowed, as on a console without parental controls, or a game does not open its local-wireless

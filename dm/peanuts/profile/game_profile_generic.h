@@ -74,6 +74,12 @@
 #define DM_GAME_NMESH_VEGETATION_CUT (g_profile.nmesh_vegetation_cut)
 #define DM_GAME_NMESH_PREPASS_CUT (g_profile.nmesh_prepass_cut)
 #define DM_GAME_NFPS_STEPS (g_profile.nfps_steps)
+#define DM_GAME_NFPS_HALF_DRAW (g_profile.nfps_half_draw)   // PEANUTS: the rows themselves are read in hle_fpslock.c (half_rows)
+#define DM_GAME_OCCLUSION_SPLIT_EVERY (g_profile.occlusion_split_every)   // PEANUTS
+#define DM_GAME_LANGUAGES (g_profile.languages)   // PEANUTS
+#define DM_GAME_OCCLUSION_STOP (g_profile.occlusion_stop)   // PEANUTS
+#define DM_GAME_PLACE_COALESCE_PCT (g_profile.place_coalesce_pct)   // PEANUTS
+#define DM_GAME_TURNIP_ENV (g_profile.turnip_env)   // PEANUTS
 #define DM_GAME_NDRS_CTL (g_profile.ndrs_ctl)
 #define DM_GAME_NRES_LEVELS (g_profile.nres_levels)
 #define DM_GAME_EVENT_WAIT (g_profile.event_wait)
