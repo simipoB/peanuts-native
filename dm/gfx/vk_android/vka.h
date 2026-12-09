@@ -669,6 +669,9 @@ void vka_clear_outside(const vka_pclear *c);         // the clear on the image, 
 // A clear of bound target c->ci (< 0: depth / stencil) into the render pass over those targets: an open one takes it as vkCmdClearAttachments; with none open it waits for
 // the next draw's pass (loadOp CLEAR), or is done outside when anything else comes first (vka_rp_end). 0 = not taken: the caller ends the pass and clears outside
 int vka_rp_clear(const p_set_rt *rt, int has_rt, const vka_dstate *d, const vka_pclear *c);
+// PEANUTS: game discards as loadOp DONT_CARE of the next pass over the target (DM_VK_DISCARD, vka_draw.c PD; vka_exec.c drops a pending one at anything that may write it)
+int vka_discard_on(void); int vka_rp_discard_pending(void); void vka_rp_discard_drop(void); void vka_rp_discard_counts(uint64_t *seen, uint64_t *taken);
+void vka_rp_discard(const p_set_rt *rt, int has_rt, const p_scissor *sc, int has_sc, uint32_t mask);
 void vka_draw(vka_dstate *d, const p_set_rt *rt, int has_rt, const p_scissor *sc, int has_sc, const p_draw *dw, const p_draw_idx *di);
 void vka_dispatch(vka_dstate *d, const p_dispatch *dp);
 // Whether the game is a Switch 2 one (NVN2: its compute reads the group counts at c0 + DMSH_C0_DISPATCH_NVN2): dm_sdk_ounce() unless set (the replayer sets it from the capture)

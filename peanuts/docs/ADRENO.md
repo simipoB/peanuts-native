@@ -58,14 +58,15 @@ measured on that driver here.
 - Turnip is `driverID` 18 in the launcher (`Readiness.driverWord`, `Recommend.glFacts` had 13, which is llvmpipe): the driver chip now reads
   "Turnip x.y.z", and Mesa-on-Adreno stand-in facts match the profiles' `driver.id=18` rows.
 - The readiness failure for Vulkan below 1.3 on Qualcomm's own driver names Turnip.
+- NVN's discards begin the next pass over the discarded target with `LOAD_OP_DONT_CARE` (`DM_VK_DISCARD`, default on for Qualcomm and
+  Turnip): docs/reference/rendering.md, "Discarded targets loaded into tile memory". The load side only; the store side is proposal 1.
 
 ## Proposals (need a device to prove)
 
-1. **Honour NVN's discards on the tiler.** `nvnCommandBufferDiscardColor` and `DiscardDepthStencil` are no-ops (`hle_nvn.c`), and every pass
-   begins with `LOAD` / `STORE` (`vka_draw.c` `rp_begin`) unless it clears. On an Adreno a depth buffer the game discards at the end of a
-   pass is still written from tile memory to RAM. Recording the discard and ending that pass's attachment with `STORE_OP_DONT_CARE` (the
-   encoder `vka_enc.c` records the pass before it is submitted, so the begin info can be changed once the pass's discards are known) would
-   save that bandwidth on every Adreno. Risk: a game that discards and then reads the attachment anyway looks right on the Switch and would
+1. **Discards at a pass's end as `STORE_OP_DONT_CARE`.** The load side is done (above). On an Adreno a depth buffer the game discards at the
+   end of a pass is still written from tile memory to RAM. Ending that pass's attachment with `STORE_OP_DONT_CARE` needs the encoder
+   (`vka_enc.c`) to hold the pass's begin in its ring until the pass ends (it now runs it at once) and every host-side split of a pass
+   (chunks, timestamps, game barriers) to store again; that would save the store on every Adreno. Risk: a game that discards and then reads the attachment anyway looks right on the Switch and would
    not here; gate it behind a switch, measure on the S25+ (Adreno 830) and the Thor (Adreno 740).
 2. **Find the push descriptor trigger on Qualcomm before 512.800** (docs/reference/rendering.md, "Push descriptors corrupt deferred UBO
    updates"), so every game keeps push descriptors there instead of the per-profile switch that costs ~45 % replay CPU when off.
