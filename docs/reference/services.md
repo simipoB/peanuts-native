@@ -1223,3 +1223,10 @@ Most service calls can be found before they crash, before the first boot or the 
 - **Cause:** `PlayReport::Send` returns a nontrivial `AsyncContext` in the caller's x8 storage that expects an initialized state and connects to `prepo:u` if unhandled.
 - **Fix:** in `dm/host/hle_offline.c`, `h_prepo_SendU` invokes the guest's `nn::prepo::AsyncContext::AsyncContext(Result)` constructor with `RES_OK` via x8, completing the asynchronous telemetry report offline without requiring a service session.
 - **Found on:** [The Legend of Zelda: Ocarina of Time](../../dm/games/0400486024DEC000/README.md).
+
+### DM_ONLINE: what a game's online check reads
+
+- **Symptom:** Pokopia shows OFFLINE and hides an event that needs a first online connection (Apples to Applin).
+- **Cause:** the host answers every network query as offline. The game's checks go through more than nifm: a monitor thread polling `nifm::IsNetworkAvailable` every 3 s, a request task, the network clock, and an HTTP layer asking `nifm::GetCurrentProxySetting` and `nsd::ResolveEx` before each request.
+- **Fix:** a profile's `option DM_ONLINE` row (Game settings) sets `DM_ONLINE=1` (`hle.h` `dm_online`, from Banana Native): nifm reports the network available with a private address and no proxy, the network clock task succeeds and the network clock reads the user clock (accurate), and `nsd::Resolve` / `ResolveEx` keep the name. Every socket call still fails, so nothing is sent. Peanuts' local network mode with a co-op node is unchanged. Open: which of these the game's label reads; a label that follows a server answer cannot be faked here.
+- **Found on:** [Pokemon Pokopia](../../dm/games/0400A3A01EE4C000/README.md).
