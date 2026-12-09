@@ -37,9 +37,8 @@ static inline double ws_parse_aspect(const char *e) {
 typedef struct { pthread_mutex_t lock; _Atomic int ready; double aspect; } ws_cfg_t;
 #define WS_CFG_INIT { PTHREAD_MUTEX_INITIALIZER, 0, 0 }
 
-// The shape for a main NSO of build ID `build` (0 on any other build or when nothing is to change); `tag` names the game in the one log line.
-static inline double ws_aspect(ws_cfg_t *c, const char *build, const char *tag) {
-    if (strcmp(dm_main_build(), build)) return 0;
+// DM_VK_PICTURE_ASPECT, read once under the lock; `tag` names the game in the one log line (a game with more than one verified build checks the build itself)
+static inline double ws_aspect_read(ws_cfg_t *c, const char *tag) {
     if (!atomic_load_explicit(&c->ready, memory_order_acquire)) {
         pthread_mutex_lock(&c->lock);
         if (!atomic_load_explicit(&c->ready, memory_order_relaxed)) {
@@ -51,6 +50,9 @@ static inline double ws_aspect(ws_cfg_t *c, const char *build, const char *tag) 
     }
     return c->aspect;
 }
+
+// The shape for a main NSO of build ID `build` (0 on any other build or when nothing is to change)
+static inline double ws_aspect(ws_cfg_t *c, const char *build, const char *tag) { return strcmp(dm_main_build(), build) ? 0 : ws_aspect_read(c, tag); }
 
 static inline uint8_t *ws_main_base(void) { for (int i = 0; i < g_nmod; i++) if (!strcmp(g_mod[i].name, "main")) return g_mod[i].base; return NULL; }
 
