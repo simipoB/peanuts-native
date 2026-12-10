@@ -19,6 +19,8 @@ public final class LogProvider extends ContentProvider {
     static final String AUTHORITY = BuildConfig.APPLICATION_ID + ".logs";
     /** The suffix of a run log's digest (<log name without .log>.digest.txt) */
     static final String DIGEST = ".digest.txt";
+    /** The suffix of a native crash's tombstone as text (<log name without .log>.tombstone.txt, ExitWatch.tombstone) */
+    static final String TOMBSTONE = ".tombstone.txt";
 
     static File dir(Context c) {
         File d = new File(c.getExternalFilesDir(null), "logs");
@@ -40,7 +42,7 @@ public final class LogProvider extends ContentProvider {
 
     private File file(Uri uri) throws FileNotFoundException {
         String n = uri.getLastPathSegment();
-        if (n == null || n.contains("/") || !(n.endsWith(".log") || n.endsWith(DIGEST))) throw new FileNotFoundException(String.valueOf(uri));
+        if (n == null || n.contains("/") || !(n.endsWith(".log") || n.endsWith(DIGEST) || n.endsWith(TOMBSTONE))) throw new FileNotFoundException(String.valueOf(uri));
         File f = new File(dir(getContext()), n);
         if (!f.isFile()) throw new FileNotFoundException(f.getPath());
         return f;

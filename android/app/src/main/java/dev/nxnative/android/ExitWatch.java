@@ -173,6 +173,8 @@ final class ExitWatch {
     /** A run's end as the notice tells it: the cause sentence and Android's exit info it came from (reason ExitNotice.NONE without one) */
     static final class End {
         final String why, desc; final int reason, status; final boolean background;
+        /** Android's exit record, for a native crash's tombstone (tombstone); null without one */
+        ApplicationExitInfo info;
         End(String why, int reason, int status, String desc, boolean background) { this.why = why; this.reason = reason; this.status = status; this.desc = desc; this.background = background; }
     }
 
@@ -187,8 +189,39 @@ final class ExitWatch {
         int reason = e == null ? ExitNotice.NONE : e.getReason(), status = e == null ? 0 : e.getStatus();
         String desc = e == null ? null : e.getDescription();
         String why = ExitNotice.cause(rec, reason, status, desc, bg, tail(logOf(c, rec), 32 * 1024));
-        return why == null ? null : new End(why, reason, status, desc, bg);
+        if (why == null) return null;
+        End end = new End(why, reason, status, desc, bg);
+        end.info = e;
+        return end;
     }
+
+    /** The most of a tombstone read (Android keeps a few hundred KB; a tombstone past this is not one) */
+    private static final int TOMBSTONE_MAX = 8 << 20;
+
+    /** A native crash's tombstone as text beside the log (tombstoneOf), for Share log: Android 12+ keeps it with the exit record (TombstoneText). False when
+     *  the end is not a native crash or Android has none */
+    static boolean tombstone(File log, End end) {
+        if (log == null || end == null || end.info == null || end.reason != ApplicationExitInfo.REASON_CRASH_NATIVE) return false;
+        try (InputStream in = end.info.getTraceInputStream()) {
+            if (in == null) return false;
+            ByteArrayOutputStream o = new ByteArrayOutputStream();
+            byte[] buf = new byte[64 * 1024];
+            for (int n; (n = in.read(buf)) > 0; ) {
+                if (o.size() + n > TOMBSTONE_MAX) return false;
+                o.write(buf, 0, n);
+            }
+            String t = TombstoneText.text(o.toByteArray());
+            if (t == null) return false;
+            Files.write(tombstoneOf(log).toPath(), t.getBytes(StandardCharsets.UTF_8));
+            return true;
+        } catch (IOException | RuntimeException e) {
+            android.util.Log.w("nxnative", "tombstone: " + e);
+            return false;
+        }
+    }
+
+    /** <log name without .log>.tombstone.txt beside the log */
+    static File tombstoneOf(File log) { return new File(log.getParentFile(), log.getName().replaceFirst("\\.log$", "") + LogProvider.TOMBSTONE); }
 
     /** The record's cause sentence, or null (as end) */
     static String cause(Context c, Map<String, String> rec, boolean waitForAndroid) {
@@ -278,6 +311,7 @@ final class ExitWatch {
         digesting = true;
         new Thread(() -> {
             LogDigest.Verdict v = digest(a, log, rec, end);
+            tombstone(log, end);   // Share log carries it (MainActivity.shareLog)
             UI.post(() -> {
                 digesting = false;
                 if (a.isFinishing() || a.isDestroyed()) return;

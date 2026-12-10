@@ -1680,18 +1680,20 @@ public final class MainActivity extends Activity {
     /** One log file */
     void shareLog(File log) { shareLog(log, null); }
 
-    /** One log file, with its digest beside it when there is one (ExitWatch's notice: the log of the run that ended and LogDigest's text of it) */
+    /** One log file, with its digest beside it when there is one (ExitWatch's notice: the log of the run that ended and LogDigest's text of it), and a native
+     *  crash's tombstone text when ExitWatch wrote one (ExitWatch.tombstoneOf) */
     void shareLog(File log, File digest) {
-        Uri uri = LogProvider.uri(log);
+        List<Uri> uris = new ArrayList<>();
+        uris.add(LogProvider.uri(log));
+        if (digest != null) uris.add(LogProvider.uri(digest));
+        File ts = ExitWatch.tombstoneOf(log);
+        if (ts.isFile()) uris.add(LogProvider.uri(ts));
         Intent send;
-        if (digest == null) send = new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_STREAM, uri);
-        else {
-            Uri du = LogProvider.uri(digest);
-            send = new Intent(Intent.ACTION_SEND_MULTIPLE).setType("text/plain").putParcelableArrayListExtra(Intent.EXTRA_STREAM, new ArrayList<>(List.of(uri, du)));
-        }
+        if (uris.size() == 1) send = new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_STREAM, uris.get(0));
+        else send = new Intent(Intent.ACTION_SEND_MULTIPLE).setType("text/plain").putParcelableArrayListExtra(Intent.EXTRA_STREAM, new ArrayList<>(uris));
         send.putExtra(Intent.EXTRA_SUBJECT, "nxnative log " + log.getName());
-        ClipData clip = ClipData.newRawUri(log.getName(), uri);
-        if (digest != null) clip.addItem(new ClipData.Item(LogProvider.uri(digest)));
+        ClipData clip = ClipData.newRawUri(log.getName(), uris.get(0));
+        for (int i = 1; i < uris.size(); i++) clip.addItem(new ClipData.Item(uris.get(i)));
         send.setClipData(clip);
         send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
         startActivity(Intent.createChooser(send, "Share " + log.getName()));
