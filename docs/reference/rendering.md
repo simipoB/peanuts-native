@@ -1469,6 +1469,14 @@ The Vulkan layer (`dm/gfx/vk/hle_vk.m`) was written for Hades; Super Mario Galax
 <!-- PEANUTS: the guest Vulkan pass-through (dm/gfx/vk_android/vka_guest.c), first run with Hades on Turnip -->
 A game that renders with Vulkan (a profile's `guest_vulkan` or `guest_spirv` row) calls the phone's own Vulkan loader and driver through `vka_guest.c`; the host wraps only the window, the swapchain, the calls that reach the driver's compiler, and the few calls below. Each entry was found on [Hades](../../dm/games/0100535012974000/README.md) on an AYN Thor with Turnip.
 
+### A swapchain smaller than the window (Android, PEANUTS)
+
+<!-- PEANUTS begin: dm/gfx/vk_android/vka_present.c swap_create, DM_VK_SWAP_SCALE -->
+- **Symptom:** (Android) on a 1440p-class phone the present scales a 720p or 1080p picture up to the full panel on the GPU every frame, and the compositor then reads that full-size image: bandwidth for a picture that has no more detail than the game rendered (code read 2026-12-09, not measured).
+- **Cause:** the swapchain is always the window's size (`swap_create`).
+- **Fix:** `DM_VK_SWAP_SCALE=<pct>` (opt-in, 25 to 99, at the next swapchain): the swapchain's extent is that share of the window's (even sizes, within the surface's `minImageExtent` / `maxImageExtent`). Android's swapchain sets the window to scale to its size, so the compositor (usually the display's hardware overlay) scales it up. `suboptimal()` compares the window with the window-sized extent (`g_ext_win`), so the smaller swapchain is not made again every frame. The log says `swapchain WxH for a WxH window (DM_VK_SWAP_SCALE=N)`. Off by default: the picture and the overlay's text are softer, and whether a given phone's compositor scales in its overlay hardware or on its GPU is open (a `dumpsys SurfaceFlinger` check on the S25+, listed in peanuts/docs/ADRENO.md).
+<!-- PEANUTS end -->
+
 ### A fourth swapchain image on Android (guest Vulkan)
 
 - **Symptom:** `CRASH` in `libvulkan_freedreno.so` `vkResetCommandPool` after the first three presents; the pool handle is a command buffer, or garbage.

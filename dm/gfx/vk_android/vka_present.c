@@ -96,6 +96,7 @@ void vka_guest_end_wsi(void) {
 // ---------- Swapchain ----------
 enum { NFRAME = 3, MAXIMG = 8, PQ = 8, PRING = 512 };
 static ANativeWindow *g_win; static VkSurfaceKHR g_surf; static VkSwapchainKHR g_swap; static VkFormat g_swap_fmt; static VkExtent2D g_ext;
+static VkExtent2D g_ext_win;   // PEANUTS: the window-sized extent g_ext was made from (DM_VK_SWAP_SCALE makes g_ext smaller); suboptimal() compares the window with this
 static VkImage g_simg[MAXIMG]; static VkSemaphore g_sdone[MAXIMG]; static uint32_t g_nimg;
 static struct { VkCommandBuffer cb; VkFence fence; VkSemaphore acq; vka_img *held; int used; } g_fr[NFRAME];
 static VkCommandPool g_ppool; static unsigned g_fi;
@@ -836,6 +837,19 @@ static int swap_create(void) {
     if (ww > 0 && wh > 0) ext = rot_quarter(pre) ? (VkExtent2D){(uint32_t)wh, (uint32_t)ww} : (VkExtent2D){(uint32_t)ww, (uint32_t)wh};
     else if (rot && !rot_quarter(pre)) ext = (VkExtent2D){ext.height, ext.width};
     if (!ext.width || !ext.height) return 0;
+    // PEANUTS: DM_VK_SWAP_SCALE=<pct> (25-99; default 100 = off; at the next swapchain): the swapchain at that share of the window's size. Android's swapchain sets the
+    // window to scale to its size (NATIVE_WINDOW_SCALING_MODE_SCALE_TO_WINDOW), so the display's compositor, usually its hardware overlay, scales the smaller image up: the
+    // present's blit or upscaler, the overlay and the bars write (pct/100)^2 of the pixels, and so does the compositor's read. The overlay's text is scaled with it
+    VkExtent2D full = ext;
+    {   int sp = VKA_ENV("DM_VK_SWAP_SCALE", 100);
+        if (sp >= 25 && sp < 100) {
+            uint32_t w = (ext.width * (uint32_t)sp / 100) & ~1u, h = (ext.height * (uint32_t)sp / 100) & ~1u;
+            if (w < caps.minImageExtent.width) w = caps.minImageExtent.width; if (h < caps.minImageExtent.height) h = caps.minImageExtent.height;
+            if (caps.maxImageExtent.width && w > caps.maxImageExtent.width) w = caps.maxImageExtent.width; if (caps.maxImageExtent.height && h > caps.maxImageExtent.height) h = caps.maxImageExtent.height;
+            static int told; if (w && h && (w != ext.width || h != ext.height)) { if (!told++) VLOG("swapchain %ux%u for a %ux%u window (DM_VK_SWAP_SCALE=%d): the compositor scales it up", w, h, ext.width, ext.height, sp); ext = (VkExtent2D){w, h}; }
+            else if (!told++) VLOG("DM_VK_SWAP_SCALE=%d: the surface takes only %ux%u, so the swapchain stays window-sized", sp, ext.width, ext.height);
+        }
+    }
     uint32_t n = caps.minImageCount < 3 ? 3 : caps.minImageCount; if (caps.maxImageCount && n > caps.maxImageCount) n = caps.maxImageCount; if (n > MAXIMG) n = MAXIMG;
     VkCompositeAlphaFlagBitsKHR ca = caps.supportedCompositeAlpha & VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR ? VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR :
                                      caps.supportedCompositeAlpha & VK_COMPOSITE_ALPHA_INHERIT_BIT_KHR ? VK_COMPOSITE_ALPHA_INHERIT_BIT_KHR : (VkCompositeAlphaFlagBitsKHR)(caps.supportedCompositeAlpha & -caps.supportedCompositeAlpha);
@@ -850,7 +864,7 @@ static int swap_create(void) {
         g_nimg = 0; vk.vkDestroySwapchainKHR(V.dev, old, NULL); g_swap = VK_NULL_HANDLE;
     }
     if (r) { VRED("vkCreateSwapchainKHR %ux%u format %d: %d", ext.width, ext.height, pick.format, r); return 0; }
-    g_swap = sw; g_swap_fmt = pick.format; g_ext = ext; g_pre = pre; g_sview_fsr = fsr_wanted();
+    g_swap = sw; g_swap_fmt = pick.format; g_ext = ext; g_ext_win = full; g_pre = pre; g_sview_fsr = fsr_wanted();
     g_nimg = MAXIMG; vk.vkGetSwapchainImagesKHR(V.dev, sw, &g_nimg, g_simg);
     VkSemaphoreCreateInfo sci = {VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO};
     if (rot_rotates(pre) || vka_swap_rb()) rot_ready(pick.format);
@@ -920,7 +934,7 @@ static void timing_poll(void) {
 static void suboptimal(void) {
     if (!g_win || g_recreate) return;
     uint32_t ww = (uint32_t)ANativeWindow_getWidth(g_win), wh = (uint32_t)ANativeWindow_getHeight(g_win);
-    uint32_t ew = rot_quarter(g_pre) ? g_ext.height : g_ext.width, eh = rot_quarter(g_pre) ? g_ext.width : g_ext.height;
+    uint32_t ew = rot_quarter(g_pre) ? g_ext_win.height : g_ext_win.width, eh = rot_quarter(g_pre) ? g_ext_win.width : g_ext_win.height;   // PEANUTS: the window-sized extent (DM_VK_SWAP_SCALE)
     if ((ww != ew || wh != eh) && (ww != eh || wh != ew)) { g_recreate = 1; return; }
     if (g_rot.state < 0 || !rot_wanted()) return;
     VkSurfaceCapabilitiesKHR caps;
