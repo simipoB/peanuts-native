@@ -145,10 +145,20 @@ static void ue_set_apply(const ue_set_row *r0, const ue_set_row *on, ue_set_st *
     if (!on) { s->saved = 0; float f; memcpy(&f, &s->orig[0], 4); LOG("main: Unreal %s back to the game's value %g / %d (%s off)", r0->name, f, (int32_t)s->orig[0], src); }
 }
 void dm_ue_set_tick(void) {
-#ifdef DM_GAME_UE_SET
+#if defined(DM_RUNTIME_PROFILE)   // PEANUTS: the generic host reads the profile's own rows (g_profile.ue_set) instead of a static const initialized from the macro
+    static ue_set_row rows[DM_PROFILE_UE_SET_CAP]; static ue_set_st st[DM_PROFILE_UE_SET_CAP]; static size_t N; static int filled;
+    if (!filled) {
+        filled = 1; N = g_profile.nue_set > DM_PROFILE_UE_SET_CAP ? DM_PROFILE_UE_SET_CAP : g_profile.nue_set;
+        for (size_t i = 0; i < N; i++) rows[i] = (ue_set_row){ g_profile.ue_set[i].name, g_profile.ue_set[i].value, g_profile.ue_set[i].env, (int)g_profile.ue_set[i].ref };
+    }
+#elif defined(DM_GAME_UE_SET)
     static const ue_set_row rows[] = DM_GAME_UE_SET;
     enum { N = sizeof rows / sizeof rows[0] };
     static ue_set_st st[N];
+#else
+    return;
+    static const ue_set_row *rows = NULL; enum { N = 0 }; static ue_set_st *st = NULL;
+#endif
     for (size_t i = 0; i < N; i++) {
         size_t k = 0; while (strcmp(rows[k].name, rows[i].name)) k++;
         if (k != i) continue;   // a variable's rows are handled at its first
@@ -156,5 +166,5 @@ void dm_ue_set_tick(void) {
         for (size_t j = i; j < N; j++) if (!strcmp(rows[j].name, rows[i].name) && ue_set_on(&rows[j])) on = &rows[j];
         ue_set_apply(&rows[i], on, &st[i]);
     }
-#endif
 }
+

@@ -5,6 +5,14 @@
 #include <sys/mman.h>
 #include <sys/wait.h>
 #include <unistd.h>
+#if !defined(__APPLE__)   // PEANUTS: the Android host's plat_mem_read lives in plat_android.c (Apple's is inline); the test reads its own memory through the kernel, as the host does
+#include <sys/syscall.h>
+#include <sys/uio.h>
+int plat_mem_read(uint64_t addr, void *out, size_t len) {
+    struct iovec l = {out, len}, r = {(void *)(uintptr_t)addr, len};
+    return syscall(__NR_process_vm_readv, getpid(), &l, 1, &r, 1, 0) == (long)len ? 0 : -1;
+}
+#endif
 
 static module_t test_modules[1];
 module_t *g_mod = test_modules;
