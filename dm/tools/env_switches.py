@@ -40,6 +40,10 @@ def scan():
             continue
         if p.endswith('CMakeLists.txt'):   # PEANUTS: a build's compile definitions (DM_NSP_DIRECT) are macros, not switches
             for l in re.findall(r'(?i)^.*compile_definitions.*$', text, re.M): macros |= set(re.findall(NAME, l))
+        if p.endswith('/game.tsv'):   # a profile's ue_set rows name the switch that turns each one on: hle_uecvar.c reads it through the profile header (game.py DM_GAME_UE_SET)
+            for l in text.split('\n'):
+                c = [x.strip() for x in l.split('\t')]
+                if c[0] == 'ue_set' and len(c) > 3 and re.fullmatch(NAME, c[3]): reads.setdefault(c[3], set()).add(p)
             continue
         if not p.endswith(CODE) and not p.startswith('scripts/'): continue
         # names the code defines as preprocessor macros (the generated profile header's DM_GAME_*, host constants) are not switches, unless something also reads

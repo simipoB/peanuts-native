@@ -156,6 +156,19 @@ def header(g):
     if fh not in ('on', 'off'): sys.exit(f'{g.id}: fps_hold must be on or off: {fh}')
     try: g.cheats()   # the cheat files' names (their build gate): the host does not compile them in, but a wrong name would never load
     except ValueError as e: sys.exit(str(e))
+    uls = g.get('ue_lod_scale', '0')   # Unreal's r.StaticMeshLODDistanceScale, raised to this (hle_uecvar.c; DM_UE_LOD_SCALE overrides): 0 = the game's own
+    try: uls_f = float(uls)
+    except ValueError: uls_f = -1
+    if not 0 <= uls_f <= 16: sys.exit(f"{g.id}: ue_lod_scale must be a scale in [0, 16] (0 = the game's own): {uls}")
+    # ue_set rows: <Unreal console variable> <value> [<environment variable>]: the host holds the variable at the value (hle_uecvar.c dm_ue_set_tick), a row with an environment
+    # variable only while it is 1 (the launcher's Game options toggle of an option row). The rewriter must find the name (dm/tools/ue_cvar.py NAMES, or REFS: registered by reference,
+    # its fixup the global itself); a value with a decimal point is a float, else an int
+    sys.path.insert(0, str(HERE.parent / 'tools')); import ue_cvar
+    ues = []
+    for r in g.values('ue_set'):
+        if not (len(r) in (2, 3) and r[0] in ue_cvar.NAMES + ue_cvar.REFS and re.fullmatch(r'-?\d+(\.\d+)?', r[1]) and (len(r) == 2 or re.fullmatch(r'[A-Z_][A-Z0-9_]*', r[2]))):
+            sys.exit(f'{g.id}: ue_set takes <a variable of dm/tools/ue_cvar.py NAMES or REFS> <an int, or a float with a decimal point> [<environment variable>]: {r}')
+        ues.append((r[0], r[1], r[2] if len(r) == 3 else '', int(r[0] in ue_cvar.REFS)))
     utp = g.get('ue_texture_pool', '0')   # Unreal's r.Streaming.PoolSize in MB, raised to this on the Mac (hle_uecvar.c; DM_UE_TEXTURE_POOL overrides, and turns it on for iOS): 0 = the game's own pool
     if not utp.isdigit(): sys.exit(f"{g.id}: ue_texture_pool must be megabytes (0 = the game's own pool): {utp}")
     ufc = g.get('ue_fps_cvar', 't.MaxFPS')   # the Unreal console variable the host writes fps_target into (hle_fpslock.c; found by name by the rewriter, ue_cvar.py NAMES): a game's own frame limit its settings apply to t.MaxFPS
@@ -249,6 +262,10 @@ def header(g):
     if mml not in ('on', 'off'): sys.exit(f'{g.id}: mem_map_limit must be on or off: {mml}')
     gts = g.get('gpu_timestamps', 'submission')   # counter timestamps (nvn_mtl.m rep_ticks): submission = one time per submission, segment = the GPU start / end of the segment holding the report
     if gts not in ('submission', 'segment'): sys.exit(f'{g.id}: gpu_timestamps must be submission or segment: {gts}')
+    # vrs_passes: the passes a coarser fragment shading rate may take (vka_draw.c vrs_pass; DM_VK_VRS_PASSES overrides): shapes as the GPU profile prints them, ',' between
+    vrsp = ','.join(x.strip() for x in g.get('vrs_passes', '').split(',') if x.strip())
+    if any(not re.fullmatch(r'(c[0-7]:\d+ )*(c[0-7]:\d+|d:\d+)', w) for w in vrsp.split(',') if vrsp) or len(vrsp) > 200:
+        sys.exit(f'{g.id}: vrs_passes takes pass shapes as the GPU profile prints them ("c0:97 d:130"), "," between them: {vrsp}')
     rsub = ' '.join(g.get('romfs_substitute', '').split())   # damaged RomFS files (a .zs that is not a zstd stream) served as another image file (hle_fs.c img_serve; DM_ROMFS_SUBST overrides): <path>=<substitute path> ...
     if any(w.count('=') != 1 or w.startswith(('=', '/')) or w.endswith('=') or '=/' in w for w in rsub.split()): sys.exit(f'{g.id}: romfs_substitute takes <path>=<substitute path> pairs, RomFS paths without a leading /: {rsub}')
     dbr = g.get('draw_barriers', 'full')   # how draw passes are ordered (nvn_mtl.m barrier_game): full = each waits for all earlier GPU work, game = by the game's own barriers, so vertex work overlaps the previous pass's fragments
@@ -502,7 +519,9 @@ def header(g):
          f'#define DM_GAME_FPS_HOLD {int(fh == "on")}',
          f'#define DM_GAME_FPS_LIMIT {int(fl)}',
          f'#define DM_GAME_UE_TEXTURE_POOL {int(utp)}',
+         f'#define DM_GAME_UE_LOD_SCALE {uls_f!r}f',
          f'#define DM_GAME_UE_FPS_CVAR {q(ufc)}',
+         *([f'#define DM_GAME_UE_SET {{' + ', '.join(f'{{{q(n)}, {q(v)}, {q(e)}, {ref}}}' for n, v, e, ref in ues) + '}'] if ues else []),
          f'#define DM_GAME_PRESENT_SNAP {int(ps == "on")}',
          f'#define DM_GAME_PSO_MTL4 {int(p4 == "on")}',
          f'#define DM_GAME_ENC_THREAD {int(et == "on")}',
@@ -539,6 +558,7 @@ def header(g):
          f'#define DM_GAME_SB_GW {int(sbg == "on")}',   # PEANUTS: sb_gw (0 = only storage texel buffer stores count, as before)
          f'#define DM_GAME_TBUF_COPY_OFF {int(tbc == "off")}',   # PEANUTS: tbuf_copy (0 = copy read-only texel buffers <= 1 MiB, as before; 1 = view in place where aligned)
          f'#define DM_GAME_ROMFS_SUBST {q(rsub)}',
+         f'#define DM_GAME_VRS_PASSES {q(vrsp)}',
          f'#define DM_GAME_WINDOW_FN {{{", ".join(wfn) or "{\"\", 0, 0, 0, 0}"}}}', f'#define DM_GAME_NWINDOW_FN {len(wfn)}',
          '#define DM_GAME_SUBGROUP_ONE_LANE {' + (', '.join(sol) or '0') + '}', f'#define DM_GAME_NSUBGROUP_ONE_LANE {len(sol)}',
          '#define DM_GAME_MESH_VEGETATION_CUT {' + (', '.join(f'0x{k}ull' for k in vegetation) or '0') + '}',

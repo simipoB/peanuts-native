@@ -249,6 +249,29 @@ class LowRam(unittest.TestCase):
         self.assertIn("below the profile's app_pool (1 MiB)", out)
 
 
+class UeSet(unittest.TestCase):   # ue_set (hle_uecvar.c dm_ue_set_tick): rows of a name ue_cvar.py finds, a number, an optional switch; REFS marked
+    def test_rows(self):
+        with tempfile.TemporaryDirectory() as d:
+            Path(d, ID).mkdir()
+            (Path(d, ID) / 'game.tsv').write_text(TSV + 'ue_set\tr.TranslucencyLightingVolumeDim\t16\tDM_UE_LIGHT_VOLUME_16\nue_set\tr.StaticMeshLODDistanceScale\t3.0\n')
+            r = subprocess.run([sys.executable, str(GAME), 'header', ID, str(Path(d, ID) / 'game.h')], env={**os.environ, 'DM_GAMES_DIR': d}, capture_output=True, text=True)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertIn('#define DM_GAME_UE_SET {{"r.TranslucencyLightingVolumeDim", "16", "DM_UE_LIGHT_VOLUME_16", 1}, {"r.StaticMeshLODDistanceScale", "3.0", "", 0}}',
+                          (Path(d, ID) / 'game.h').read_text())
+
+    def test_without_rows(self):   # no table at all: the host's tick does nothing
+        with tempfile.TemporaryDirectory() as d:
+            Path(d, ID).mkdir()
+            (Path(d, ID) / 'game.tsv').write_text(TSV)
+            r = subprocess.run([sys.executable, str(GAME), 'header', ID, str(Path(d, ID) / 'game.h')], env={**os.environ, 'DM_GAMES_DIR': d}, capture_output=True, text=True)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertNotIn('DM_GAME_UE_SET', (Path(d, ID) / 'game.h').read_text())
+
+    def test_rejected(self):
+        for rows in ('ue_set\tr.Unknown\t1\n', 'ue_set\tr.StaticMeshLODDistanceScale\tthree\n', 'ue_set\tr.StaticMeshLODDistanceScale\t3.0\tlower_case\n'):
+            rc, out = header(rows)
+            self.assertNotEqual(rc, 0, rows)
+            self.assertIn('ue_set takes', out, rows)
 
 
 class FpsModes(unittest.TestCase):
@@ -308,6 +331,43 @@ class OptionGroups(unittest.TestCase):   # PEANUTS: option_group rows and group=
                 rc, out = header(rows)
                 self.assertNotEqual(rc, 0)
                 self.assertIn(msg, out)
+
+
+class UeLodScale(unittest.TestCase):   # ue_lod_scale (hle_uecvar.c dm_ue_lod_tick): a scale in [0, 16], the header's float
+    def test_rows(self):
+        with tempfile.TemporaryDirectory() as d:
+            Path(d, ID).mkdir()
+            (Path(d, ID) / 'game.tsv').write_text(TSV + 'ue_lod_scale\t2\n')
+            r = subprocess.run([sys.executable, str(GAME), 'header', ID, str(Path(d, ID) / 'game.h')], env={**os.environ, 'DM_GAMES_DIR': d}, capture_output=True, text=True)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertIn('#define DM_GAME_UE_LOD_SCALE 2.0f', (Path(d, ID) / 'game.h').read_text())
+
+    def test_rejected(self):
+        for rows in ('ue_lod_scale\t-1\n', 'ue_lod_scale\t17\n', 'ue_lod_scale\ttwo\n'):
+            rc, out = header(rows)
+            self.assertNotEqual(rc, 0, rows)
+            self.assertIn('ue_lod_scale must be', out, rows)
+
+
+class VrsPasses(unittest.TestCase):   # vrs_passes (vka_draw.c vrs_pass): pass shapes, the header's string
+    def macro(self, rows):
+        with tempfile.TemporaryDirectory() as d:
+            Path(d, ID).mkdir()
+            (Path(d, ID) / 'game.tsv').write_text(TSV + rows)
+            r = subprocess.run([sys.executable, str(GAME), 'header', ID, str(Path(d, ID) / 'game.h')], env={**os.environ, 'DM_GAMES_DIR': d}, capture_output=True, text=True)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            return [ln for ln in (Path(d, ID) / 'game.h').read_text().splitlines() if 'VRS_PASSES' in ln]
+
+    def test_rows(self):
+        self.assertEqual(self.macro(''), ['#define DM_GAME_VRS_PASSES ""'])
+        self.assertEqual(self.macro('vrs_passes\tc0:97 d:130, c0:97\n'), ['#define DM_GAME_VRS_PASSES "c0:97 d:130,c0:97"'])
+        self.assertEqual(self.macro('vrs_passes\tc0:97 c1:64 c2:44 d:130\n'), ['#define DM_GAME_VRS_PASSES "c0:97 c1:64 c2:44 d:130"'])
+
+    def test_rejected(self):
+        for rows in ('vrs_passes\tc0:97;d:130\n', 'vrs_passes\tc9:97\n', 'vrs_passes\td:130 c0:97\n', 'vrs_passes\tc0:97C\n', 'vrs_passes\tlight\n'):
+            rc, out = header(rows)
+            self.assertNotEqual(rc, 0, rows)
+            self.assertIn('vrs_passes takes', out, rows)
 
 
 if __name__ == '__main__':

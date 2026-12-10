@@ -480,6 +480,7 @@ One line per symptom in the [subsystem references](../reference/): what you see 
 
 ## Frame rate
 
+- an Unreal Engine game's frame is bound by its geometry: the GPU's performance counters (read through KGSL) show the shader launch block busy almost all the frame and the varyings' RAM full most of it, millions of primitives a frame of which most are culled or cover no pixel, and a lower resolution gains little. → [Unreal's static mesh LOD distance scale](../reference/frame-rate.md#unreals-static-mesh-lod-distance-scale)
 - clang reports division by zero in `fstep_tick` (`hle_nvn.c`). → [Frame cap checked and used from the same sample](../reference/frame-rate.md#frame-cap-checked-and-used-from-the-same-sample)
 - a 30 fps game to run at 60; after the floor was lowered, slow motion on a GPU-bound device (GitHub issue #9). → [sead's dynamic present interval, `ksys::VFR` and the host's frame step](../reference/frame-rate.md#seads-dynamic-present-interval-ksysvfr-and-the-hosts-frame-step)
 - otherwise stationary gameplay benchmarks show roughly 125–135 ms frame spikes at their verification screenshots; adaptive-cap results vary between runs. → [Benchmark captures perturb the measured frame pacing](../reference/frame-rate.md#benchmark-captures-perturb-the-measured-frame-pacing)
@@ -556,6 +557,7 @@ One line per symptom in the [subsystem references](../reference/): what you see 
 - a game limited to 30 fps advertises 120 fps to Android because its presentation tick remains 120 Hz. → [Capped content advertised its presentation tick (Android)](../reference/frame-rate.md#capped-content-advertised-its-presentation-tick-android)
 - a desired presentation timestamp is still in the future, but the image appears one refresh later; the next image catches up with a short hold. Even a light menu can alternate one/three refreshes at 30 fps on a 60 Hz display. → [Future presentation targets missed the compositor queue deadline (Android)](../reference/frame-rate.md#future-presentation-targets-missed-the-compositor-queue-deadline-android)
 - a steady 30 fps average hides short/long presentation pairs: approximately 25.3 and 42.2 ms around a 33.75 ms interval on Thor's nominal 120 Hz mode. → [Uneven 30 fps presentation in a 120 Hz display mode (Android)](../reference/frame-rate.md#uneven-30-fps-presentation-in-a-120-hz-display-mode-android)
+- an Unreal Engine game whose GPU time is far over its frame budget renders at full resolution though its dynamic resolution is on (`r.DynamicRes.OperationMode` 2 read live with `peek`): Orbitals' split-screen gameplay at 10.5-11 fps with ~58 ms of GPU work a frame, at 100 % of its 83.3-100 % range. → [Unreal's dynamic resolution held at its ceiling, and its floor](../reference/frame-rate.md#unreals-dynamic-resolution-held-at-its-ceiling-and-its-floor)
 
 ## NVN objects
 

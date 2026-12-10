@@ -92,6 +92,9 @@ int main(int argc, char **argv) {
     for (int i = 0; i < (int)p->nfps_half_draw; i++) printf("fps_half_draw[%d]=%s,%s,%llu,%llu\n", i, p->fps_half_draw[i].module, p->fps_half_draw[i].build, (unsigned long long)p->fps_half_draw[i].off, (unsigned long long)p->fps_half_draw[i].mask);
     printf("occlusion_split_every=%d\n", (int)p->occlusion_split_every); printf("languages=%s\n", p->languages);   // PEANUTS
     printf("occlusion_stop=%d\n", (int)p->occlusion_stop); printf("place_coalesce_pct=%d\n", (int)p->place_coalesce_pct); printf("turnip_env=%s\n", p->turnip_env);   // PEANUTS
+    printf("ue_lod_scale=%.3f\n", (double)((float)p->ue_lod_scale_milli / 1000.0f)); printf("vrs_passes=%s\n", p->vrs_passes);   // PEANUTS
+    printf("nue_set=%d\n", (int)p->nue_set);
+    for (int i = 0; i < (int)p->nue_set; i++) printf("ue_set[%d]=%s,%s,%s,%d\n", i, p->ue_set[i].name, p->ue_set[i].value, p->ue_set[i].env, (int)p->ue_set[i].ref);
     printf("movie_nv12_colorspace=%d\n", (int)p->movie_nv12_colorspace);   // PEANUTS
     printf("sb_gw=%d\n", (int)p->sb_gw);   // PEANUTS
     printf("tbuf_copy_off=%d\n", (int)p->tbuf_copy_off);   // PEANUTS

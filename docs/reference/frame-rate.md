@@ -1,5 +1,11 @@
 # Frame rate
 
+### Unreal's static mesh LOD distance scale
+- **Symptom:** an Unreal Engine game's frame is bound by its geometry: the GPU's performance counters (read through KGSL) show the shader launch block busy almost all the frame and the varyings' RAM full most of it, millions of primitives a frame of which most are culled or cover no pixel, and a lower resolution gains little.
+- **Cause:** the game's scalability for its own hardware: the Switch 2 front end takes more geometry than a phone's. Unreal picks each static mesh's LOD by its screen size, scaled by `r.StaticMeshLODDistanceScale` (1 by default).
+- **Fix:** the profile's `ue_lod_scale <scale>` raises it (`hle_uecvar.c` `dm_ue_lod_tick`, written on every present like the dynamic resolution's floor, both copies; `float_tick` now does both): the coarser LODs come nearer, fewer primitives, the game's own LODs. The engine reads it every frame (written live with `cvarf`, it took effect at once; set back to 1, the frame was as before). `DM_UE_LOD_SCALE` overrides it, `0` keeps the game's.
+- **Check:** `t_uecvar` (raised, raised again when the game sets its own, a coarser one the game sets kept, nothing at 0; built with the NDK and run on the phone).
+- **Found on:** [Orbitals](../../dm/games/040032B023CA4000/README.md#found-on-this-game) on the Thor: at 1.5 / 2 / 3, 7.06 → 6.16 / 5.54 / 5.23 M primitives a frame and GPU 71.8 → 71.3 / 68.7 / 68.2 ms; screenshots at 2 differ from those at 1 no more than two at 1 do. The profile takes 2: 14.4 fps, GPU 69 ms.
 Frame pacing: the host's frame step, engine frame limiters, present intervals and display rates. Each entry: symptom, cause, fix, the games it was found on. The [symptom index](../agents/symptoms.md) lists every symptom.
 
 ## Frame step
@@ -628,3 +634,9 @@ Frame pacing: the host's frame step, engine frame limiters, present intervals an
 - **Separate shader hitches:** an original Turnip Gen8 V39 run started with an empty pipeline cache and no learned prewarm keys. It recorded asynchronous pipeline builds and skipped draws. Later warm T30 menu runs retain the cadence pattern with unchanged pipeline counts and no async misses. BOTW has no Android prewarm seed: its translated SPIR-V library does not contain driver machine-code pipelines or every render-state combination. Main PSO counters exclude shader-module creation and some helper pipelines; `DM_VK_COMPILE_TRACE=1` logs all three Vulkan creation APIs, including those helpers. Deferred driver work and CPU SPIR-V transforms remain outside that API-call measurement.
 - **Found on:** [Breath of the Wild](../../dm/games/01007EF00011E000/README.md), main build `cd57b23fa4bbad65803d9788c01821ee`, with isolated test saves. Outdoor first encounters can still create new pipelines even with a populated cache; cache reuse and presentation cadence must be assessed separately.
 <!-- PEANUTS end -->
+### Unreal's dynamic resolution held at its ceiling, and its floor
+- **Symptom:** an Unreal Engine game whose GPU time is far over its frame budget renders at full resolution though its dynamic resolution is on (`r.DynamicRes.OperationMode` 2 read live with `peek`): Orbitals' split-screen gameplay at 10.5-11 fps with ~58 ms of GPU work a frame, at 100 % of its 83.3-100 % range.
+- **Cause:** the dynamic resolution reads the GPU time between a frame's timestamp reports; with one time for a whole submission (the default `gpu_timestamps submission`) it reads 0, as Breath of the Wild's controller did. And the game's own floor (83.3 %) leaves little room on a GPU that needs half the pixels.
+- **Fix:** the profile's `gpu_timestamps segment` lets the engine see its GPU time (Orbitals: 12.0 fps); `DM_UE_DYNRES_MIN=<percent>` lowers its floor (`hle_uecvar.c`, the variable found by name by `ue_cvar.py`, which `module_t` now holds names up to 47 characters for), and the engine picks the scale between it and its ceiling (Orbitals at 50: 13.8 fps, GPU 45 ms; forced to 50 % with the ceiling too, 16.5 fps and a visibly softer picture).
+- **Check:** `t_uecvar` (the floor lowered, kept, a lower one the game sets left; run on the phone, built with the NDK), `test_ue_cvar.py` (the names fit the loader's field).
+- **Found on:** [Orbitals](../../dm/games/040032B023CA4000/README.md#found-on-this-game).

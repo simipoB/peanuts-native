@@ -80,6 +80,8 @@
 #define DM_GAME_OCCLUSION_STOP (g_profile.occlusion_stop)   // PEANUTS
 #define DM_GAME_PLACE_COALESCE_PCT (g_profile.place_coalesce_pct)   // PEANUTS
 #define DM_GAME_TURNIP_ENV (g_profile.turnip_env)   // PEANUTS
+#define DM_GAME_UE_LOD_SCALE ((float)g_profile.ue_lod_scale_milli / 1000.0f)   // PEANUTS: hle_uecvar.c dm_ue_lod_tick
+#define DM_GAME_VRS_PASSES (g_profile.vrs_passes)   // PEANUTS: vka_draw.c vrs_pass; the ue_set rows are read in hle_uecvar.c (dm_ue_set_tick)
 #define DM_GAME_NDRS_CTL (g_profile.ndrs_ctl)
 #define DM_GAME_NRES_LEVELS (g_profile.nres_levels)
 #define DM_GAME_EVENT_WAIT (g_profile.event_wait)

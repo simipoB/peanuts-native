@@ -99,6 +99,13 @@ int main(void) {
       for (int i = 0; i < DM_GAME_NFPS_HALF_DRAW; i++) printf("fps_half_draw[%d]=%s,%s,%llu,%llu\n", i, fh[i].module, fh[i].build, fh[i].off, fh[i].mask); }
     printf("occlusion_split_every=%d\n", (int)DM_GAME_OCCLUSION_SPLIT_EVERY); printf("languages=%s\n", DM_GAME_LANGUAGES);   // PEANUTS
     printf("occlusion_stop=%d\n", (int)DM_GAME_OCCLUSION_STOP); printf("place_coalesce_pct=%d\n", (int)DM_GAME_PLACE_COALESCE_PCT); printf("turnip_env=%s\n", DM_GAME_TURNIP_ENV);   // PEANUTS
+    printf("ue_lod_scale=%.3f\n", (double)DM_GAME_UE_LOD_SCALE); printf("vrs_passes=%s\n", DM_GAME_VRS_PASSES);   // PEANUTS
+#ifdef DM_GAME_UE_SET
+    { static const struct { const char *name, *value, *env; int ref; } us[] = DM_GAME_UE_SET; printf("nue_set=%d\n", (int)(sizeof us / sizeof us[0]));
+      for (int i = 0; i < (int)(sizeof us / sizeof us[0]); i++) printf("ue_set[%d]=%s,%s,%s,%d\n", i, us[i].name, us[i].value, us[i].env, us[i].ref); }
+#else
+    printf("nue_set=0\n");
+#endif
     printf("movie_nv12_colorspace=%d\n", (int)DM_GAME_MOVIE_NV12_COLORSPACE);   // PEANUTS
     printf("sb_gw=%d\n", (int)DM_GAME_SB_GW);   // PEANUTS
     printf("tbuf_copy_off=%d\n", (int)DM_GAME_TBUF_COPY_OFF);   // PEANUTS

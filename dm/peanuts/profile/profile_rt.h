@@ -21,6 +21,7 @@
 #define DM_PROFILE_RENDER_CFG_SLOTS 8   // dm/host/render_cfg.h RCFG_MAX
 #define DM_PROFILE_RT_POOL_CAP 4
 #define DM_PROFILE_RT_POOL_TIERS 4   // dm/host/rt_pool.h RTP_TIERS
+#define DM_PROFILE_UE_SET_CAP 16   // PEANUTS: game.tsv ue_set rows (hle_uecvar.c dm_ue_set_tick)
 #define DM_PROFILE_FPS_HALF_DRAW_CAP 4   // PEANUTS: game.tsv fps_half_draw rows (hle_fpslock.c half_row_t)
 
 // Natural C alignment, not packed (found in review: #pragma pack(1) let call sites take a typed pointer into an unaligned uint64_t field -
@@ -40,6 +41,8 @@ typedef struct { char build[48]; uint64_t params, pick, budget, preset; } dm_pf_
 typedef struct { char build[48]; uint64_t ptr_off; uint32_t mode, count; uint32_t nderef; uint64_t deref[3]; } dm_pf_fps_steps_t;
 // PEANUTS: a draw-every-other-step flag (game.tsv fps_half_draw; hle_fpslock.c half_row_t): the module that holds it, its build, the byte offset and the bit
 typedef struct { char module[16]; char build[48]; uint64_t off; uint32_t mask, pad; } dm_pf_fps_half_draw_t;
+// PEANUTS: an Unreal variable held at a value (game.tsv ue_set; hle_uecvar.c ue_set_row): its name, the value as written, the switch that turns it on (empty: always), registered by reference
+typedef struct { char name[48]; char value[16]; char env[48]; uint32_t ref; } dm_pf_ue_set_t;
 
 // render_cfg / rt_pool rows: the same fields, in the same order, as dm/host/render_cfg.h rcfg_row_t and dm/host/rt_pool.h rtpool_row_t, with the build/module
 // strings held inline instead of pointed to (loader.c dm_pf_rcfg_rows / dm_pf_rtpool_rows build those host row types over these at first use)
@@ -96,6 +99,8 @@ typedef struct {
     uint32_t nfps_half_draw; dm_pf_fps_half_draw_t fps_half_draw[DM_PROFILE_FPS_HALF_DRAW_CAP];   // PEANUTS: game.tsv fps_half_draw (hle_fpslock.c half rows)
     uint32_t occlusion_split_every; char languages[160];   // PEANUTS: game.tsv occlusion_split_every (vka_exec.c oq_report), languages (hle_oe.c dm_lang_limit)
     uint32_t occlusion_stop; int32_t place_coalesce_pct; char turnip_env[256];   // PEANUTS: game.tsv occlusion_stop (vka_exec.c), place_coalesce_pct (vka_mem.c; -1 unset), turnip_env (vka_driver.c)
+    uint32_t ue_lod_scale_milli; char vrs_passes[128];   // PEANUTS: game.tsv ue_lod_scale in thousandths (hle_uecvar.c dm_ue_lod_tick), vrs_passes (vka_draw.c vrs_pass)
+    uint32_t nue_set; dm_pf_ue_set_t ue_set[DM_PROFILE_UE_SET_CAP];   // PEANUTS: game.tsv ue_set rows (hle_uecvar.c dm_ue_set_tick)
 } dm_game_profile_t;
 
 // A few checkpoints along the layout (found in review), so a field inserted or resized in the wrong place fails the build here, at the

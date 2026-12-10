@@ -41,6 +41,9 @@ static const char *check_strings(const dm_game_profile_t *p) {
     if (p->nfps_half_draw > DM_PROFILE_FPS_HALF_DRAW_CAP) return "profile: too many fps_half_draw rows (corrupt or hostile profile.bin)";   // PEANUTS
     if (!has_nul(p->languages, sizeof p->languages)) return "profile: languages has no NUL terminator";   // PEANUTS
     if (!has_nul(p->turnip_env, sizeof p->turnip_env)) return "profile: turnip_env has no NUL terminator";   // PEANUTS
+    if (!has_nul(p->vrs_passes, sizeof p->vrs_passes)) return "profile: vrs_passes has no NUL terminator";   // PEANUTS
+    if (p->nue_set > DM_PROFILE_UE_SET_CAP) return "profile: too many ue_set rows (corrupt or hostile profile.bin)";   // PEANUTS
+    for (unsigned i = 0; i < DM_PROFILE_UE_SET_CAP; i++) if (!has_nul(p->ue_set[i].name, sizeof p->ue_set[i].name) || !has_nul(p->ue_set[i].value, sizeof p->ue_set[i].value) || !has_nul(p->ue_set[i].env, sizeof p->ue_set[i].env)) return "profile: a ue_set row has no NUL terminator";   // PEANUTS
     for (unsigned i = 0; i < DM_PROFILE_DRS_CTL_CAP; i++) if (!has_nul(p->drs_ctl[i].build, sizeof p->drs_ctl[i].build)) return "profile: a drs_ctl[] entry has no NUL terminator";
     for (unsigned i = 0; i < DM_PROFILE_RES_LEVELS_CAP; i++) if (!has_nul(p->res_levels[i].build, sizeof p->res_levels[i].build)) return "profile: a res_levels[] entry has no NUL terminator";
     for (unsigned i = 0; i < DM_PROFILE_RENDER_CFG_CAP; i++) if (!has_nul(p->render_cfg[i].build, sizeof p->render_cfg[i].build)) return "profile: a render_cfg[] entry has no NUL terminator";

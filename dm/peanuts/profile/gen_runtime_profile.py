@@ -57,6 +57,7 @@ SCALAR = {
     'NFPS_HALF_DRAW': ('nfps_half_draw', 'int'),   # PEANUTS: hle_fpslock.c half rows (game.tsv fps_half_draw)
     'OCCLUSION_SPLIT_EVERY': ('occlusion_split_every', 'int'), 'LANGUAGES': ('languages', 'str'),   # PEANUTS: vka_exec.c oq_report, hle_oe.c dm_lang_limit
     'OCCLUSION_STOP': ('occlusion_stop', 'int'), 'PLACE_COALESCE_PCT': ('place_coalesce_pct', 'int'), 'TURNIP_ENV': ('turnip_env', 'str'),   # PEANUTS: vka_exec.c, vka_mem.c, vka_driver.c
+    'UE_LOD_SCALE': ('ue_lod_scale_milli', 'float'), 'VRS_PASSES': ('vrs_passes', 'str'),   # PEANUTS: hle_uecvar.c dm_ue_lod_tick (thousandths), vka_draw.c vrs_pass
 }
 # PRESENCE: macros header() emits only when the game.tsv key is set (optional; absent means "the host decides some other way", e.g. by SDK version).
 PRESENCE = {'SHARED_FONT_TTF': 'shared_font_ttf', 'NVN_API_MAJOR': 'nvn_api_major', 'NVN_API_MINOR': 'nvn_api_minor'}
@@ -64,7 +65,7 @@ PRESENCE = {'SHARED_FONT_TTF': 'shared_font_ttf', 'NVN_API_MAJOR': 'nvn_api_majo
 # on purpose (see its header comment). Each needs its own literal parser (the C-literal shapes are fixed by game.py, checked against game.py's own
 # tests by check-all below) and a fixed-capacity encoder matching profile_rt.h.
 ARRAY_NAMES = {'MODULES', 'DISPLAY_VERSIONS', 'WINDOW_FN', 'SUBGROUP_ONE_LANE', 'MESH_VEGETATION_CUT', 'MESH_PREPASS_CUT', 'FPS_STEPS', 'DRS_CTL', 'RES_LEVELS',
-               'RENDER_CFG', 'RENDER_QUALITY', 'RT_POOL', 'FPS_HALF_DRAW'}
+               'RENDER_CFG', 'RENDER_QUALITY', 'RT_POOL', 'FPS_HALF_DRAW', 'UE_SET'}
 
 KNOWN = set(SCALAR) | set(PRESENCE) | ARRAY_NAMES
 
@@ -103,6 +104,7 @@ LAYOUT = [
     ('nfps_half_draw', 'u32'), ('fps_half_draw', 'row[4]:char[16]+char[48]+u64+u32+u32'),   # PEANUTS
     ('occlusion_split_every', 'u32'), ('languages', 'char[160]'),   # PEANUTS
     ('occlusion_stop', 'u32'), ('place_coalesce_pct', 'u32'), ('turnip_env', 'char[256]'),   # PEANUTS
+    ('ue_lod_scale_milli', 'u32'), ('vrs_passes', 'char[128]'), ('nue_set', 'u32'), ('ue_set', 'row[16]:char[48]+char[16]+char[48]+u32'),   # PEANUTS
 ]
 
 
@@ -208,6 +210,15 @@ def parse_fps_steps(rhs, n):
     return out
 
 
+def parse_ue_set(rhs):   # PEANUTS: {"<variable>", "<value>", "<switch>", <ref>} rows (game.py ue_set); the macro is absent without rows
+    if rhs is None: return []
+    out = []
+    for row in split_top(unbrace(rhs)):
+        p = split_top(unbrace(row))
+        out.append((unq(p[0]), unq(p[1]), unq(p[2]), as_int(p[3])))
+    return out
+
+
 def parse_fps_half_draw(rhs, n):   # PEANUTS: {"<module>", "<build>", <offset>, <mask>} rows (game.py fps_half_draw)
     if n == 0: return []
     out = []
@@ -242,7 +253,7 @@ def parse_res_levels(rhs, n):
 # own size, a struct's size rounded up to its own largest member alignment, so an array of structs has uniform stride) - the one thing that must stay in
 # step with profile_rt.h's field order by hand; DM_PROFILE_LAYOUT_SIZE (schema_stamp) and the _Static_assert in profile_rt.c catch the two drifting apart.
 CAPS = dict(modules=8, display_versions=16, window_fn=8, subgroup_one_lane=16, mesh_vegetation_cut=128, mesh_prepass_cut=64, fps_steps=8, drs_ctl=8, res_levels=8, render_cfg=4, rt_pool=4,
-            fps_half_draw=4)   # PEANUTS: fps_half_draw
+            fps_half_draw=4, ue_set=16)   # PEANUTS: fps_half_draw
 
 
 def pad(s, n):
@@ -290,6 +301,11 @@ def row_fps_steps(build, ptr_off, mode, count, offs):
     offs3 = (list(offs) + [0, 0, 0])[:3]
     sub = Packer(); [sub.u64(o) for o in offs3]; b, a = sub.finish()
     p.sub(b, a)
+    return p.finish()
+
+
+def row_ue_set(name, value, env, ref):   # PEANUTS: dm_pf_ue_set_t
+    p = Packer(); p.raw(name, 48); p.raw(value, 16); p.raw(env, 48); p.u32(ref)
     return p.finish()
 
 
@@ -506,6 +522,13 @@ def build_profile_bytes(g, modules_override=None):
     b, a = pack_rows([row_fps_half_draw(*r) for r in fhd], CAPS['fps_half_draw'], row_fps_half_draw('', '', 0, 0)); p.sub(b, a)
     p.u32(as_int(val('OCCLUSION_SPLIT_EVERY'))); p.raw(unq(val('LANGUAGES')), 160)   # PEANUTS
     p.u32(as_int(val('OCCLUSION_STOP'))); p.u32(as_int(val('PLACE_COALESCE_PCT'))); p.raw(unq(val('TURNIP_ENV')), 256)   # PEANUTS
+    p.u32(round(float(val('UE_LOD_SCALE').rstrip('f')) * 1000)); p.raw(unq(val('VRS_PASSES')), 128)   # PEANUTS
+    ues = parse_ue_set(d.get('UE_SET'))   # PEANUTS
+    if len(ues) > CAPS['ue_set']: sys.exit(f"gen_runtime_profile.py: {g.id}: ue_set has {len(ues)} rows, past this script's fixed capacity {CAPS['ue_set']}")
+    for n_, v_, e_, _r in ues:
+        if len(n_) >= 48 or len(v_) >= 16 or len(e_) >= 48: sys.exit(f'gen_runtime_profile.py: {g.id}: ue_set row too long for the runtime profile: {n_} {v_} {e_}')
+    p.u32(len(ues))
+    b, a = pack_rows([row_ue_set(*r) for r in ues], CAPS['ue_set'], row_ue_set('', '', '', 0)); p.sub(b, a)
 
     out, _ = p.finish()
     return out
