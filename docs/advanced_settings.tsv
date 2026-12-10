@@ -894,3 +894,6 @@ PN_GPU_FLOOR_BEAT_MS	developer	Graphics			text			both
 PN_SHADERWATCH	developer	Graphics			text		off	both						
 DM_UE_DYNRES_MIN	developer	Game			text			both							
 DM_UE_LOD_SCALE	developer	Game			text			both							
+DM_VK_VRS	developer	Graphics			text			both							
+DM_VK_VRS_PASSES	developer	Graphics			text			both							
+DM_VK_VRS_RATE	developer	Graphics			text			both							
