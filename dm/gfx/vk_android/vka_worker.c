@@ -36,6 +36,7 @@ uint64_t vka_worker_sub_cpu(void) { return atomic_load(&g_sub_cpu_all); }   // a
 static uint64_t thread_cpu_ns(void) { struct timespec t; clock_gettime(CLOCK_THREAD_CPUTIME_ID, &t); return (uint64_t)t.tv_sec * 1000000000ull + (uint64_t)t.tv_nsec; }
 
 enum { J_SUB = 1, J_PRESENT, J_FORGET, J_WAIT, J_PROG_FORGET };
+static uint64_t g_submitted_fence;   // the fence of the latest submission in the job FIFO, under g_mu (upstream 62691c0db)
 typedef struct {
     int kind;
     uint64_t serial, fence, frame; int origin_ll;   // J_SUB: the queue, its window origin, the fence reserved for it, the game's frame when it submitted; J_WAIT: the queue, the fence it waits for
@@ -358,14 +359,18 @@ static int up(void) {
     VLOG("replay worker: submissions and presents are replayed on their own thread, at most %d frame%s behind the game (DM_VK_WORKER=0: inline)", g_frames, g_frames == 1 ? "" : "s");
     return 1;
 }
-static void push(const job_t *j) {
+static uint64_t push(const job_t *j) {
     uint64_t t0 = wns();
     pthread_mutex_lock(&g_mu);
     while (g_qin - g_qout >= NJOB || (j->kind == J_PRESENT && g_pres_in - g_pres_out >= (uint64_t)g_frames)) pthread_cond_wait(&g_cv, &g_mu);
     { uint64_t w = wns() - t0; g_room_ns += w; atomic_fetch_add_explicit(&g_room_all, w, memory_order_relaxed); }
     g_q[g_qin % NJOB] = *j; g_qin++; if (j->kind == J_PRESENT) g_pres_in++;
+    if (j->kind == J_SUB) g_submitted_fence = j->fence;
+    // A present owns the submissions queued before it: their fence, taken while the job lock still keeps out a submission queued after the present
+    uint64_t fence = g_submitted_fence;
     pthread_cond_broadcast(&g_cv);
     pthread_mutex_unlock(&g_mu);
+    return fence;
 }
 
 // Syncs fenced inside the submission's command lists (OP_FENCE_SYNC), given the submission's fence now: the lists are walked as exec walks them (jumps, calls). On the
@@ -426,10 +431,15 @@ void mtl_queue_wait_fence(uint64_t serial, uint64_t fence) {
 // nvnEventSignal wrote an event word on the CPU: a queue parked on it looks again
 // (a gate on the word opens now, from this thread)
 void mtl_event_cpu_signal(void) { if (g_up <= 0) return; vka_gate_poll(); pthread_mutex_lock(&g_mu); g_kick = 1; pthread_cond_broadcast(&g_cv); pthread_mutex_unlock(&g_mu); }
-uint64_t mtl_present(const tex_t *t, double period_s, const int crop[4]) {
-    if (!up()) { uint64_t f = vka_fp_host(NULL), r = vka_present_inline(t, period_s, crop); vka_fp_back(f); return r; }
+// The present's ticket, and in *render_fence the fence of the rendering it shows (upstream 62691c0db): the last submission queued before it, not the last fence reserved
+// anywhere, which another thread may have taken for work recorded after this present
+uint64_t mtl_present_fenced(const tex_t *t, double period_s, const int crop[4], uint64_t *render_fence) {
+    if (!up()) { uint64_t f = vka_fp_host(NULL), tk = vka_present_reserve(); *render_fence = vka_present_fill(tk, t, period_s, crop); vka_fp_back(f); return tk; }
     job_t j = {J_PRESENT}; j.ticket = vka_present_reserve(); j.t = *t; j.period = period_s; j.has_crop = crop != NULL; if (crop) memcpy(j.crop, crop, sizeof j.crop);
-    push(&j);
+    *render_fence = push(&j);
     return j.ticket;
+}
+uint64_t mtl_present(const tex_t *t, double period_s, const int crop[4]) {
+    uint64_t rf; return mtl_present_fenced(t, period_s, crop, &rf);
 }
 #endif

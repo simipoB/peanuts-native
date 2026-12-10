@@ -2690,8 +2690,13 @@ NVN(nvnQueuePresentTexture, void, NVNqueue *q, NVNwindow *w, int idx) {
         const tex_t *t = CTX(o->tex[idx]); int lc[4]; const int *crop = present_crop(o->crop, (int)t->d.width, (int)t->d.height, lc);
         nvn_cap_present(t, crop);   // DM_NVN_CAPTURE (nvn_capture.inc)
         mtl_set_present_origin_lower_left(o->origin_ll);   // PEANUTS: the window's own origin (nvnWindowInitialize)
+#ifdef __ANDROID__
+        // The fence of the rendering this present shows, not the last fence reserved: another thread may have reserved one for work after it (upstream 62691c0db)
+        o->ticket[idx] = mtl_present_fenced(t, present_period(o) / 1e9, crop, &o->pfence[idx]);
+#else
         o->ticket[idx] = mtl_present(t, present_period(o) / 1e9, crop);
         o->pfence[idx] = mtl_last_fence();
+#endif
         g_pres_tk[o->presents % 16] = o->ticket[idx];   // PEANUTS: this present's ticket, for the on-screen statistics (below)
     } else g_pres_tk[o->presents % 16] = 0;   // PEANUTS
     gfx_leave();

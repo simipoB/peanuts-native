@@ -279,6 +279,13 @@ Frame pacing: the host's frame step, engine frame limiters, present intervals an
 - **Found on:** Batman: Arkham Knight (`0100ACD0163D0000`; its profile and note are in a PR of their own): 119.8 fps in the opening cutscene on an M2 Max.
 - **Check:** `t_link_ticks` (also run in CPU-only CI): with a controlled clock and one tick delivered per timed wait, a 60 Hz vsync waits two ticks of a 120 Hz link and one tick of a 60 Hz one, and a wait in the link's own ticks takes one tick per frame. The real acquire checks display pacing at 60, 75, 90, 120 and 240 Hz, game intervals and frame-step caps, including the 60 and 30 Hz link modes. Exact tick counts, already elapsed ticks, spurious wakes and silent-link timeouts are checked without depending on OS scheduling: a sleeping ticker could miss the acquire's wall-clock timeout on CI. These checks do not measure a game's frame rate on a screen.
 
+### An Android acquire sync can pick up a submission after its present
+
+- **Symptom:** a window acquire sync can wait for a later submission while the image's own present is already done: the game's render thread waits longer than the frame it shows needs.
+- **Cause:** `nvnQueuePresentTexture` recorded the last Vulkan fence reserved anywhere (`mtl_last_fence`) after queuing the present. Another thread could reserve a fence while recording, or queue a submission after that present, so the recorded fence could belong to work outside the present's order. On Android `mtl_acquire_fence` waits for exactly that fence.
+- **Fix:** the present returns the fence of the rendering it shows (`mtl_present_fenced`, `dm/gfx/vk_android/vka_worker.c`): with the replay worker, the latest submission already in its queue when the present enters it, taken under the same lock; inline, the fence `vka_present_fill` records. Ported from Banana Native `62691c0db`.
+- **Found on:** upstream code review of the Android path (Banana Native PR #642). Not run on a device here.
+
 ### Present snapshots: the game's swapchain texture free at once
 
 - **Symptom:** frames miss the screen while the GPU stays at its lowest clock (444 MHz on an M2 Max); more work (a higher render scale) only makes the frames slower.
