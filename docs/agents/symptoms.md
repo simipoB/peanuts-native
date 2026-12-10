@@ -388,6 +388,7 @@ One line per symptom in the [subsystem references](../reference/): what you see 
 - gRPC in Nintendo's online library (NPLN) aborts at startup (`main+0x21f0c7c`) because its poll engine's initializer (`main+0x21f1280`) finds no wakeup fd while socket calls fail offline. → [Eventfds served offline](../reference/services.md#eventfds-served-offline)
 - crash or abort at the first gameplay transition when sending an asynchronous play report (`nn::prepo::PlayReport::Send`). → [An asynchronous play report opens prepo:u](../reference/services.md#an-asynchronous-play-report-opens-prepou)
 - Pokopia shows OFFLINE and hides an event that needs a first online connection (Apples to Applin). → [DM_ONLINE: what a game's online check reads](../reference/services.md#dm_online-what-a-games-online-check-reads)
+- the game ends right after `nnMain`, with a crash in its own cleanup on an object it had not created yet (DRAGON QUEST BUILDERS 2: `CRASH sig=11 addr=0x60db0` at `main+0x2676c8`, x0 = 0, the callers `main+0x85210` and `main+0x7fabf8`). No red line. → [Creating an ssl context needs no network](../reference/services.md#creating-an-ssl-context-needs-no-network)
 
 ## Movies
 
