@@ -77,6 +77,52 @@ measured on that driver here.
 - **8-bit indices** (`indexTypeUint8`, `V.idx8`; widened on the CPU without it), **graphics pipeline libraries** (`V.gpl`) and
   **attachment feedback loops** (`VK_EXT_attachment_feedback_loop_layout`, `vka_dloop.h`) are already used where the driver has them.
 
+## Thermal and power, 2026-12-09 (branch thermal, not run on a device)
+
+Each change has its own switch; docs/env_switches.tsv has the details and docs/reference/frame-rate.md / rendering.md the reasons.
+
+| Change | Switch | Default |
+|---|---|---|
+| GPU clock floor follows the frame on Qualcomm 512.800+ (was 100 % all session) | `DM_VK_GPU_FLOOR_AUTO` | 1 on Qualcomm 512.800+ (`[auto]` line) |
+| Floor aims at the period a fixed-rate game holds (30 fps: 33.3 ms, not 16.7) | `DM_VK_GPU_FLOOR_FIXED` | 1 |
+| `qcom_old` also for a major version below 512 | (none) | |
+| Thermal governor on the 10 s headroom forecast: 0.80 floor top 50 % + headroom mode, 0.90 DRS budget 80 % + coarse shading for listed passes, 0.97 hold 30; 30 s down | `DM_THERMAL_GOV` | 1 |
+| Headroom mode: no splits inside a pass; WFE wait at most 50 us | `DM_VK_CHUNK_AUTO`, `DM_VK_ENC_SPIN_HOT` | 1, 50 |
+| Long-frame thread sampler starts at the first long frame | `DM_LONGFRAME_LAZY` | 1 |
+| Present writes only the bars black | `DM_VK_PRESENT_BARS` | 1 |
+| Present's blit path with transfer-scoped barriers | `DM_VK_PRESENT_SCOPED` | 1 |
+| Floor beat: switches cached per live change, state read under its lock | (none: a race fix) | |
+| Swapchain smaller than the window, compositor scales up | `DM_VK_SWAP_SCALE=<pct>` | 100 (off) |
+| Frame limit waits at acquire | `DM_FPS_LIMIT_AT=acquire` | present |
+| Background pipeline threads in a power-efficient ADPF session | `DM_VK_ADPF_BG=1` | 0 |
+| Anisotropy cap, live | `DM_VK_ANISO_MAX=<n>` | 0 (the game's own) |
+
+Not done: per-part GPU timestamps reduced to the frame's first top and last bottom. The per-part pairs are the 2026-11-03 fix
+(one pair counted the GPU's idle time between parts as GPU time) and feed ADPF's GPU reports; they are written between passes, no tile flush.
+
+### S25+ log lines to confirm first
+
+- `driver version …` (`vka_dev.c`): 512.800 or later, so `[auto] DM_VK_GPU_FLOOR_AUTO=1 (driver version 512.800 or later)` follows.
+- `GPU clock floor: 100 % (highest): 0` (the hand-built `VK_QCOM_queue_perf_hint` struct, sType 1000302000): a result other than 0 means the queue hint does nothing and the floor items above change nothing.
+- `ADPF features: …`, then with `DM_VK_ADPF_BG=1` `ADPF background session (DM_VK_ADPF_BG): N threads, prefer power efficiency: on`.
+- `thermal governor: headroom … in 10 s, stage …` during a 20-minute run, or `no headroom forecast on this device`; how often the forecast reads NaN (the overlay and the stats page ask too).
+- `GPU clock floor target: the period the game holds (DM_VK_GPU_FLOOR_FIXED)` about 20 s into a locked-30 game, never in Donkey Kong Bananza's mine.
+
+### Next A/Bs on the S25+ (each against its default, battery temperature and frame-time spread over 20 minutes)
+
+1. `DM_VK_GPU_FLOOR_AUTO=0` vs the new default 1 on a locked-30 and a 60 fps game: heat, and no frame-rate loss.
+2. `DM_THERMAL_GOV=0` vs 1 in a long session: time to the first throttle, frame rate after 20 minutes.
+3. `DM_VK_SWAP_SCALE=75` vs 100: `dumpsys SurfaceFlinger` shows whether the layer is a hardware overlay (DEVICE) or GPU-composited (CLIENT); only the first saves anything.
+4. `DM_FPS_LIMIT_AT=acquire` vs present at a 30 limit: input-to-photon by the launcher's latency readout; the same rate.
+5. `DM_VK_ADPF_BG=1` vs 0 in the first minutes after a start (prewarm running): stutter count and heat.
+6. `DM_VK_ANISO_MAX=4` vs 0: GPU ms (`DM_VK_GPUPROF`) and a screenshot of a ground plane.
+7. `DM_VK_ADPF_SPAN=100` (the documented, never-run arm) with items 1 and 2.
+8. Turnip `TU_DEBUG=sysmem` vs `gmem` per game through the launcher env (before the first device); check the bundled Mesa's autotuner switch name. Risk: gmem-only picture differences in rendering.md.
+9. The audio feeder (`hle_audio.c` `aa_feeder`) polls every 0.5-1.5 ms, 700-2,000 wakeups a second: sleep by ring fill or wake from the AAudio callback; count underruns.
+10. Read-only depth layouts instead of `VK_IMAGE_LAYOUT_GENERAL` everywhere, with `DM_VK_GPUPROF`: unknown gain, wide change.
+11. Store-op by prediction (`DM_VK_DISCARD_STORE=1`, default 0): a pass that ended in an unread discard for N frames opens with `STORE_OP_DONT_CARE`, disabled for good at a read; only if `DM_VK_GPUPROF` shows a large depth store.
+12. "Use fast cores" (`Prefs.java`, never measured): waited-for-a-core ms in the pace line, and heat.
+
 ## Proposals (need a device to prove)
 
 1. **Discards at a pass's end as `STORE_OP_DONT_CARE`.** The load side is done (above). On an Adreno a depth buffer the game discards at the
