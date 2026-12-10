@@ -951,14 +951,14 @@ uint64_t svc_dispatch(int num, uint64_t *regs, uint64_t orig_addr) {
             // with mem_map_limit, the pages mapped in the alias region count too, as on Horizon (the limit in MapPhysicalMemory is the pool less this)
             if (DM_GAME_MEM_MAP_LIMIT) used += (uint64_t)atomic_load(&g_alias_mapped);
             // a reported total below the pool (reported_total, above): used memory is the true value; within 64 MiB of that total, the total is lifted to the pool for the session
-            uint64_t rt = reported_total();
-            if (rt < APP_POOL && used + REP_LIFT_MARGIN > rt) {
-                atomic_store(&g_rep_total, APP_POOL);
-                LOG("[mem] reported total lifted %.2f -> %.2f GB: Used %.2f GB; trigger GetInfo id %llu", rt / 1073741824.0, APP_POOL / 1073741824.0,
-                    used / 1073741824.0, (unsigned long long)id);
-            }
+            uint64_t rt = reported_total(); int lifted = 0;
+            if (rt < APP_POOL && used + REP_LIFT_MARGIN > rt) { atomic_store(&g_rep_total, APP_POOL); lifted = 1; }
             v = id == I_TotalMem || id == I_TotalNonSys ? reported_total() : used;
-            pthread_mutex_unlock(&g_map_lock); break;
+            pthread_mutex_unlock(&g_map_lock);
+            // PEANUTS: logged after the unlock (#2314): LOG takes stderr's lock, and a thread holding that lock while it waits for g_map_lock deadlocked against this one
+            if (lifted) LOG("[mem] reported total lifted %.2f -> %.2f GB: Used %.2f GB; trigger GetInfo id %llu", rt / 1073741824.0, APP_POOL / 1073741824.0,
+                            used / 1073741824.0, (unsigned long long)id);
+            break;
         }
         // the system resource the NPDM declares (profile sys_resource; 32 MB without the key). The SDK's IsVirtualAddressMemoryEnabled is "total != 0": Big Brain Academy's nninitStartup
         // asks StandardAllocator for 60 GB of virtual address memory when it is, and sets a heap only when it is not (its NPDM declares none)
