@@ -535,6 +535,10 @@ DM_VK_DEPTH_ONLY_BLEND	developer	Graphics			text		On with Qualcomm's driver befo
 DM_VK_DESC_LOCK	developer	Diagnostics			text		On with Qualcomm's driver before 512.800, off elsewhere	both						
 DM_VK_DEVICE_FAULT	developer	Graphics			text			both						
 DM_VK_DISCARD	developer	Graphics			text		1 on Turnip and Qualcomm, 0 on other drivers	both						
+DM_VK_HOSTMEM	developer	Diagnostics			text			both							
+DM_VK_HOSTMEM_ARENA	developer	Memory			text		1 with Qualcomm's driver, 0 with others	both							
+DM_VK_HOSTMEM_ARENA_MB	developer	Memory			text			both							
+DM_VK_OBJCOUNT	developer	Diagnostics			text			both							
 DM_VK_UBWC_KEEP	developer	Graphics			text		0	both						
 DM_VK_DISPATCH_LOG	developer	Diagnostics			text			both						
 DM_VK_DISPATCH_ORDER	developer	Graphics			text			both						
