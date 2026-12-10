@@ -2810,8 +2810,26 @@ void mtl_tex_release(tex_t *t) {
 // (agl reads small linear render targets back on the CPU, such as a 1x1 R16F one in Donkey Kong Bananza's level); here the image is copied back into the storage
 static vka_img **g_wb; static int g_nwb, g_wbcap;
 static void rb_written_locked(vka_img *im);   // PEANUTS: texture readback (vka_readback.inc, included below)
-// A linear texture whose GPU writes are copied back into its storage (vka_tex_writeback): one level-free, single-sample colour texture of plain texels
-static int img_wb_kind(const vka_img *im) { return (im->d.flags & (NVN_TEXTURE_FLAGS_LINEAR | NVN_TEXTURE_FLAGS_LINEAR_RENDER_TARGET)) && im->mem && im->samples == 1 && im->f.kind < 3 && im->f.bw == 1; }
+// On the Switch every texture is memory the CPU can map, block-linear ones too (upstream b2e798ab6): an engine that measures the scene's brightness into 1x1 block-linear
+// targets (compute stores, flags IMAGE | COMPRESSIBLE) and reads them on the CPU for its auto exposure read zeros, and set the highest exposure (Xenoblade Chronicles X:
+// Definitive Edition's Switch 2 Edition, upstream). A block-linear colour texture whose only level fits one GOB (64 bytes by 8 rows) is copied back after any GPU write as a
+// linear one is: its layout here (row bytes, block rows, the level's start, tile height and depth), else 0. 2D, one level, one layer, plain texels whose size divides 16
+// bytes (each 16-byte piece of a GOB is contiguous in memory: nvn_bl_offset). Not in a pool the CPU cannot access. The layout alone: DM_VK_TILED_WB is read only when a
+// GPU write queues the copy-back (img_wb_kind), so a switch flipped before the drain never sends a block-linear texture through the linear copy (upstream e7c5478bb)
+static int img_wb_gob(const vka_img *im, uint32_t *row_bytes, uint32_t *rows, uint64_t *base, unsigned *th, unsigned *td) {
+    if (im->d.flags & (NVN_TEXTURE_FLAGS_LINEAR | NVN_TEXTURE_FLAGS_LINEAR_RENDER_TARGET) || im->d.target != NVN_TEXTURE_TARGET_2D || (im->d.levels ? im->d.levels : 1) != 1 || im->layers > 1) return 0;
+    if (im->pool && (pool_flags(im->pool) & NVN_MEMORY_POOL_FLAGS_CPU_NO_ACCESS)) return 0;
+    uint32_t slices, bpb;
+    if (nvn_deswizzle_geom(&im->d, 0, 0, row_bytes, rows, &slices, base, th, td, &bpb) || slices != 1 || !bpb || 16 % bpb || bpb != im->f.bpb) return 0;
+    return *row_bytes <= 64 && *rows <= 8;
+}
+// A texture whose GPU writes are copied back into its storage (vka_tex_writeback): a linear one, or a block-linear one of one GOB (DM_VK_TILED_WB=0, live, leaves those
+// out); single-sample colour of plain texels
+static int img_wb_kind(const vka_img *im) {
+    uint32_t rb, rows; uint64_t base; unsigned th, td;
+    return ((im->d.flags & (NVN_TEXTURE_FLAGS_LINEAR | NVN_TEXTURE_FLAGS_LINEAR_RENDER_TARGET)) || (VKA_ENV("DM_VK_TILED_WB", 1) != 0 && img_wb_gob(im, &rb, &rows, &base, &th, &td)))
+           && im->mem && im->samples == 1 && im->f.kind < 3 && im->f.bw == 1;
+}
 // PEANUTS: render-written mips of storage-backed 2D textures. Packing on the GPU keeps
 // the pool bytes in queue order and makes them visible to guest CPU fence waiters.
 static void wb_queue_locked(vka_img *im) {
@@ -3048,6 +3066,7 @@ static void img_written_core(vka_img *im, int color_level, int bc_mode, const bc
         VLOG("large image serial %llu %ux%u layers %u format %#x (%.1f MiB): first GPU write at frame %llu (%s:%d), sampled by %u draws before, %u other textures over its storage", (unsigned long long)im->serial,
              im->w, im->h, im->layers, im->d.format, im->m.size / 1048576.0, (unsigned long long)vka_frame(), file, line, im->nsamp, im->novl); }
     im->gpu_owned = 1;
+    im->wb_fence = 0;   // the last copy-back no longer holds the image, queued again below or not: kept, it let wbf_follows take stale storage as the image once DM_VK_TILED_WB was back on (upstream a915c76d9)
     im->last_fence = vka_fence_last();
     if (bc_mode == 0) bc_sync_queue_locked(im); // PEANUTS (PR #167)
     else if (bc_mode == 1) bc_sync_queue_rect_locked(im, rc);   // PEANUTS: subregion BC alias sync
@@ -3086,6 +3105,26 @@ void vka_tex_writeback(VkCommandBuffer cb) {
         }
         uint32_t bpb = im->f.bpb, h = im->h; size_t row = im->d.stride ? im->d.stride : (size_t)im->w * bpb;
         VkBuffer b; VkDeviceSize o;
+        uint32_t trb, trows; uint64_t tbase; unsigned th, td;
+        if (img_wb_gob(im, &trb, &trows, &tbase, &th, &td)) {   // block-linear, one GOB: each 16-byte piece of each block row to its place (nvn_bl_offset)
+            if ((im->pgen && nvn_pool_live(im->pool, NULL, NULL) != im->pgen) || !vka_addr((uint64_t)(uintptr_t)im->mem, tbase + 512, &b, &o, NULL) || o % 16) {
+                VRED_ONCE("block-linear texture serial %llu (format %#x, pool flags %#x) cannot be copied back into its storage: the CPU reads what it held", (unsigned long long)im->serial, im->d.format,
+                          im->pool ? pool_flags(im->pool) : 0); unref_locked(im); continue; }
+            VkBufferImageCopy c[32]; uint32_t n = 0;
+            for (uint32_t y = 0; y < trows && y < h; y++)
+                for (uint32_t x = 0; x < trb && x < im->w * bpb; x += 16) {
+                    uint32_t bytes = trb - x < 16 ? trb - x : 16; if (bytes > im->w * bpb - x) bytes = im->w * bpb - x;
+                    c[n++] = (VkBufferImageCopy){o + tbase + nvn_bl_offset(x, y, 0, trb, trows, th, td), 0, 0, {im->aspect, 0, 0, 1}, {(int32_t)(x / bpb), (int32_t)y, 0}, {bytes / bpb, 1, 1}};
+                }
+            if (!any) { vka_barrier(cb); any = 1; }
+            vk.vkCmdCopyImageToBuffer(cb, im->img, VK_IMAGE_LAYOUT_GENERAL, b, n, c);
+            im->wb_fence = vka_fence_last();
+            static _Atomic int nt; if (atomic_fetch_add(&nt, 1) < 4) VLOG("block-linear texture serial %llu %ux%u format %#x: the GPU's content copied back into its storage (%u pieces)", (unsigned long long)im->serial, im->w, im->h, im->d.format, n);
+            unref_locked(im);
+            continue;
+        }
+        if (!(im->d.flags & (NVN_TEXTURE_FLAGS_LINEAR | NVN_TEXTURE_FLAGS_LINEAR_RENDER_TARGET))) {   // never the linear copy into block-linear storage (upstream e7c5478bb)
+            VRED_ONCE("block-linear texture serial %llu (format %#x) queued for a copy-back it has no layout for: left out", (unsigned long long)im->serial, im->d.format); unref_locked(im); continue; }
         if ((im->pgen && nvn_pool_live(im->pool, NULL, NULL) != im->pgen) || row % bpb || !vka_addr((uint64_t)(uintptr_t)im->mem, (uint64_t)row * (h - 1) + (uint64_t)im->w * bpb, &b, &o, NULL) || o % (bpb % 4 ? 4 * bpb : bpb)) {
             VRED_ONCE("linear texture serial %llu (format %#x, row %zu) cannot be copied back into its storage: the CPU reads what it held", (unsigned long long)im->serial, im->d.format, row); unref_locked(im); continue; }
         if (!any) { vka_barrier(cb); any = 1; }

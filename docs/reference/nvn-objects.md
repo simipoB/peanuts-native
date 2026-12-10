@@ -586,6 +586,13 @@ Games read this count as a position in their own command memory and size their h
 
 - **Android:** Vulkan copies the rendered mip levels of tracked, single-sample 2D colour textures to staging and packs them back into CPU-accessible, placed pool storage before the submission completes (`vka_tex_writeback`, `block_linear.comp`). It uses NVN’s mip offsets and block geometry for both GOB orders and preserves padding bytes. This path covers the terrain normal maps. `DM_VK_TILED_WB=0` turns it off for comparison. <!-- PEANUTS -->
 
+### Tiny block-linear targets the CPU reads back
+
+- **Symptom:** an engine that measures the scene's brightness into 1x1 block-linear render targets with compute stores and reads them on the CPU for its auto exposure reads zeros: it sets the highest exposure and the picture is blown out to white.
+- **Cause:** only linear textures a GPU wrote were copied back into their guest storage after every write; the render-written mip write-back takes only colour attachments, not compute stores or `IMAGE | COMPRESSIBLE` textures.
+- **Fix:** a 2D colour texture with one level and one layer whose level fits one GOB (a row of at most 64 bytes, at most 8 rows), not in a `CPU_NO_ACCESS` pool, is copied back after any GPU write as a linear one is: each 16-byte piece to its place in the GOB (`nvn_bl_offset`; `vka_tex.c` `img_wb_gob`). `DM_VK_TILED_WB` is read only when a GPU write queues the copy-back, so a block-linear texture never takes the linear copy, and each GPU write clears the last copy-back's fence so the storage is not taken as current before the next copy-back has run. `DM_VK_TILED_WB=0` (live) leaves them out. Ported from Banana Native `b2e798ab6`, `e7c5478bb`, `a915c76d9`.
+- **Found on:** Xenoblade Chronicles X: Definitive Edition's Switch 2 Edition (upstream). Not run on a device here.
+
 ### Sampled textures in a sparse pool uploaded through the page table
 
 - **Symptom:** textures that should hold CPU-written data come out magenta (ASTC's error colour) or black.
