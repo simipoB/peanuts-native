@@ -40,11 +40,11 @@ No rewriter patch, no per-game host code. Outside the profile it needs open PR #
 
 - **Current: not run on Android.** Nothing here has been checked on a phone: boot, the movie, the menus, a round.
 - **Current: needs open PR #554** (above).
-- **Current: the player's Mii has no head**, since the MiiModel archive is the host's blank stand-in ([A Mii made in the editor's place](../../../docs/reference/services.md#a-mii-made-in-the-editors-place)); this tree reads no console files.
+- **Current: the player's Mii has no head**, since the MiiModel archive is the host's blank stand-in (A Mii made in the editor's place (not in this tree)); this tree reads no console files.
 - Upstream's open items (its note at `7eaf79116`): an intermittent black screen while the movie decodes, cause unknown; one `[RED] texture type mismatch` a run in play; Golf Adventure's driving range not reached; other modes not played; no online play.
 
 ## Found on this game
 
-- [A Mii made in the editor's place](../../../docs/reference/services.md#a-mii-made-in-the-editors-place): Golf Adventure asks for a Mii and went back to its save slots at a cancel (upstream's run).
+- A Mii made in the editor's place (not in this tree): Golf Adventure asks for a Mii and went back to its save slots at a cancel (upstream's run).
 - [One scrambled archive indexed by the NRO](../../../docs/reference/shaders.md#one-scrambled-archive-indexed-by-the-nro): the archive's older layout, which the split did not ask for.
 - [The game's code packed into `main` by a boot stub](../../../docs/reference/services.md#the-games-code-packed-into-main-by-a-boot-stub): resolved (2026-11-24). A pack stopped at `[RED] 1 registered NROs not found`: 4.0.0's build was not in `boot_nro.py`, and its stream ends are relocated GOT slots.

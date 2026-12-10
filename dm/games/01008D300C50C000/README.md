@@ -23,7 +23,7 @@ The provisional profile was right as generated; the rest was general host work (
 ## Rendering
 
 - 23 stage shaders, all GLSLC outputs: 10 in `bootapp/resources/shaders/*.nvnc` (the screen filters: bilinear, CRT, bicubic …), 2 in `sysdata/shaders/*.glslc`, the rest in `main`. Lower-left window origin (GL).
-- The original Mac run logged unhandled `nvnDeviceGetInteger` queries at boot in the range `0x60`–`0x68`. The host now answers those items using the [Switch driver's values](../../../docs/reference/nvn-objects.md#separate-sampler-bindings-per-stage).
+- The original Mac run logged unhandled `nvnDeviceGetInteger` queries at boot in the range `0x60`–`0x68`. The host now answers those items using the Switch driver's values (not in this tree).
 
 ## Audio
 
@@ -45,10 +45,10 @@ The provisional profile was right as generated; the rest was general host work (
 
 Shared host changes first needed here:
 
-- **`mnpp:app`** served like `olsc:u` (`hle_sf.c`): [Mission events through `mnpp:app`](../../../docs/reference/services.md#mission-events-through-mnppapp).
-- **`friends::GetPlayHistoryRegistrationKey` without a `Uid`** (`hle_friends.c`): [SDK 20's `friends::GetPlayHistoryRegistrationKey` without a `Uid`](../../../docs/reference/services.md#sdk-20s-friendsgetplayhistoryregistrationkey-without-a-uid).
+- **`mnpp:app`** served like `olsc:u` (`hle_sf.c`): Mission events through `mnpp:app` (not in this tree).
+- **`friends::GetPlayHistoryRegistrationKey` without a `Uid`** (`hle_friends.c`): SDK 20's `friends::GetPlayHistoryRegistrationKey` without a `Uid` (not in this tree).
 
-Upstream had already made the others it needed, for other games: several audio renderers at once (`hle_audren.c`, [A game with more than one renderer](../../../docs/reference/audio.md#a-game-with-more-than-one-renderer)) and the local user's profile image (`hle_account.c`, [The local user's profile image](../../../docs/reference/services.md#the-local-users-profile-image)).
+Upstream had already made the others it needed, for other games: several audio renderers at once (`hle_audren.c`, [A game with more than one renderer](../../../docs/reference/audio.md#a-game-with-more-than-one-renderer)) and the local user's profile image (`hle_account.c`, The local user's profile image (not in this tree)).
 
 ## Open
 

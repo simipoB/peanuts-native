@@ -10,7 +10,7 @@ The NPDM declares 16 MiB of system resource. The game uses virtual address memor
 
 With the Mac's 64 GiB alias region, `nn::mem::StandardAllocator::Initialize` (returning to `main+0xe2dc60`) reserves 3.12 GiB and maps 0.41 GiB during the first 15 seconds of `nnMain`. Unity's 188 separate regions reserve another 1.43 GiB, extending the layout to +5.06 GiB. With `DM_ALIAS_SIZE=0x118000000` (the iPhone profile's 4.375 GiB limit), Unity runs out of address space at startup. Its allocator returns a null base for a 16 MiB block, then the store at `main+0xa28db0` writes the block's header at base + 16 MiB − 0x20 and faults at `0xffffe0`.
 
-The profile gives StandardAllocator 1.5 GiB through the existing SDK-symbol gate and keeps the hardware application pool. This accommodates Unity's reservations within the iPhone layout. On the Mac with the same alias limit, the capped startup probe reached +3.46 GiB and the live regions at the end of the prologue run reached +3.77 GiB. See [the allocator cap and application pool](../../../docs/reference/memory.md#the-heap-checks-1-gb-pool-picked-a-games-low-graphics).
+The profile gives StandardAllocator 1.5 GiB through the existing SDK-symbol gate and keeps the hardware application pool. This accommodates Unity's reservations within the iPhone layout. On the Mac with the same alias limit, the capped startup probe reached +3.46 GiB and the live regions at the end of the prologue run reached +3.77 GiB. See the allocator cap and application pool (not in this tree).
 
 ## Files and shaders
 
@@ -21,7 +21,7 @@ The profile gives StandardAllocator 1.5 GiB through the existing SDK-symbol gate
 
 ## Frame rate
 
-The game starts at a present interval of two vblanks (30 fps). `fps_target 60` uses the [shared Unity frame-rate support](../../../docs/reference/frame-rate.md#unitys-vsynccount-and-targetframerate-found-through-the-internal-call-table). The rewriter finds `Application.targetFrameRate` and `QualitySettings.vSyncCount` from Unity's internal calls. The host changes the active quality level's count from two to one and applies the corresponding 60 fps present cap. The only title-specific setting is the target in [`game.tsv`](game.tsv).
+The game starts at a present interval of two vblanks (30 fps). `fps_target 60` uses the shared Unity frame-rate support (not in this tree). The rewriter finds `Application.targetFrameRate` and `QualitySettings.vSyncCount` from Unity's internal calls. The host changes the active quality level's count from two to one and applies the corresponding 60 fps present cap. The only title-specific setting is the target in [`game.tsv`](game.tsv).
 
 On the M6 Mac mini with the iPhone alias limit, the same prologue route measured 33.34 ms p50 / 33.60 ms p95 at the original rate and 16.67 ms p50 / 16.91 ms p95 with the profile default. The opening subtitles reached the same cues at 12, 18 and 24 seconds after confirming the name, and both runs reached the office scene by 36 seconds. These checkpoints cover the prologue before the first tactical battle.
 

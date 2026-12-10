@@ -42,7 +42,7 @@ or host changes. iPhone and iPad runtime validation is open.
 ## Frame rate and memory
 
 - The game's original limit is 30 fps (present interval 2). `fps_target 60`
-  uses [Unity's shared frame-rate control](../../../docs/reference/frame-rate.md#unitys-vsynccount-and-targetframerate-found-through-the-internal-call-table):
+  uses Unity's shared frame-rate control (not in this tree):
   this Unity 2019.4 build registers the internal calls from code. The host
   changes the current quality level's `vSyncCount` from 2 to 1 and applies
   the matching present cap. `Application.targetFrameRate` stays at -1.

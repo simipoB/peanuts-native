@@ -8,7 +8,7 @@ Base game 1.0.1 (v0), SDK 12.3.7. Unity 2019.4.31f1 IL2CPP with FMOD Studio on N
 
 | Setting | Where | Why |
 |---|---|---|
-| `UserPresence::Initialize`, `SetDescription` and `Commit` succeed | `hle_friends.c`, for every game | a failed `Initialize` ended the start-up before `MountSaveData`: [Friends presence is accepted offline](../../../docs/reference/services.md#friends-presence-is-accepted-offline) |
+| `UserPresence::Initialize`, `SetDescription` and `Commit` succeed | `hle_friends.c`, for every game | a failed `Initialize` ended the start-up before `MountSaveData`: Friends presence is accepted offline (not in this tree) |
 | 5.5 GiB guest layout with a 4.875 GiB alias region and the Switch's 3285 MiB pool | [`game.tsv`](game.tsv) | Both StandardAllocator's original request and Unity's later reservations fit during the first load. See [Memory](#memory). |
 | `shader_groups /Data/=data`, `depth_mode zero` | `game.tsv` | from the NSP script's survey and heap check |
 

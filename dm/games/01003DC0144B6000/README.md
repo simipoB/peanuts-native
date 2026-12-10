@@ -24,7 +24,7 @@ The offline translation restores the upstream low range only when the Maxwell sh
 
 ## Frame rate
 
-The title switches to two vsyncs per present and the game runs at 30 fps. The profile defaults to 60 fps through Unity's existing limiter. The rewriter finds `QualitySettings.vSyncCount` and `Application.targetFrameRate` through Unity's internal-call registration, and the host sets the active quality level's count to one and paces presents at the target. This works on builds recognized by the same Unity discovery. [Unity's frame-rate discovery](../../../docs/reference/frame-rate.md#unitys-vsynccount-and-targetframerate-found-through-the-internal-call-table)
+The title switches to two vsyncs per present and the game runs at 30 fps. The profile defaults to 60 fps through Unity's existing limiter. The rewriter finds `QualitySettings.vSyncCount` and `Application.targetFrameRate` through Unity's internal-call registration, and the host sets the active quality level's count to one and paces presents at the target. This works on builds recognized by the same Unity discovery. Unity's frame-rate discovery (not in this tree)
 
 On the M6 Mac at 1920 × 1080, the last 300-frame window at the opening campfire measured 33.33 ms median and 33.60 ms p95 with the game's pacing, and 16.67 ms median and 16.78 ms p95 at the 60 fps target. The launcher offers a 30 fps option.
 
