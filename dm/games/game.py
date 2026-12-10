@@ -17,6 +17,9 @@ HERE = Path(__file__).resolve().parent
 # nn::settings::LanguageCode of the console's 18 languages (hle_oe.c dm_lang_code; the launcher's GameLanguage.CODES)
 LANGUAGE_CODES = ('ja', 'en-US', 'en-GB', 'fr', 'fr-CA', 'de', 'it', 'es', 'es-419', 'nl', 'pt', 'pt-BR', 'ru', 'ko', 'zh-Hans', 'zh-Hant', 'pl', 'th')
 
+# Memory keys almost every profile repeats (upstream dev 2cbcb454a): a profile states them only when it differs. A profile that has the row keeps it.
+KEY_DEFAULTS = {'mem_stack': '0x10000000', 'app_pool': '0xCD500000'}
+
 class Game:
     def __init__(self, d):
         self.dir = Path(d).resolve(); self.id = self.dir.name; self.rows = []
@@ -30,6 +33,7 @@ class Game:
     def get(self, key, default=None):
         r = self.values(key)
         if r: return '\t'.join(r[0])
+        if default is None and key in KEY_DEFAULTS: return KEY_DEFAULTS[key]
         if default is None: raise KeyError(f'{self.dir / "game.tsv"} has no key {key}')
         return default
 
