@@ -359,7 +359,7 @@ static void save_now(void) {
     free(d);
 }
 static void *saver_main(void *a) {
-    (void)a; pthread_setname_np(pthread_self(), "vk-pcache"); vka_fp_host("vk-pcache");
+    (void)a; pthread_setname_np(pthread_self(), "vk-pcache"); vka_fp_host("vk-pcache"); { void vka_perf_bg_thread(void); vka_perf_bg_thread(); }   // PEANUTS: DM_VK_ADPF_BG
     for (;;) {
         pthread_mutex_lock(&g_sv_mu); while (!g_sv_want) pthread_cond_wait(&g_sv_cv, &g_sv_mu); g_sv_want = 0; pthread_mutex_unlock(&g_sv_mu);
         pthread_mutex_lock(&g_save_mu); save_now(); pthread_mutex_unlock(&g_save_mu);
@@ -1083,7 +1083,7 @@ static opt_job *g_opt_head, **g_opt_tail = &g_opt_head; static pthread_mutex_t g
 static uint64_t g_opt_waiting;
 static _Atomic int g_as_depth;   // PEANUTS: the asynchronous queue's depth (defined with the queue, below), for opt_main
 static void *opt_main(void *a) {
-    (void)a; pthread_setname_np(pthread_self(), "vk-psopt"); vka_fp_host("vk-psopt");
+    (void)a; pthread_setname_np(pthread_self(), "vk-psopt"); vka_fp_host("vk-psopt"); { void vka_perf_bg_thread(void); vka_perf_bg_thread(); }   // PEANUTS: DM_VK_ADPF_BG
     // Under the game's threads, as the prewarm and asynchronous threads: nothing waits for an optimized pipeline (its linked one draws meanwhile). Before 2026-11-10 it kept
     // the priority of the thread that queued its first job: nice 10 when that was an asynchronous thread, but the replay thread's -8 without DM_VK_PSO_ASYNC (the default),
     // so every optimized compile (60-130 ms each on Turnip) competed with the recording and the game's threads for a core
@@ -1545,7 +1545,7 @@ static void sw_tf_make(uint32_t t) {
 }
 // PEANUTS end
 static void *pw_main(void *a) {
-    (void)a; pthread_setname_np(pthread_self(), "vk-prewarm"); vka_fp_host("vk-prewarm");
+    (void)a; pthread_setname_np(pthread_self(), "vk-prewarm"); vka_fp_host("vk-prewarm"); { void vka_perf_bg_thread(void); vka_perf_bg_thread(); }   // PEANUTS: DM_VK_ADPF_BG
     setpriority(PRIO_PROCESS, 0, 10);   // this thread (Linux: per-thread nice), under the game's threads
     // PEANUTS: wait for the starter to publish how many threads it created.
     pthread_mutex_lock(&g_pw_start_mu); pthread_mutex_unlock(&g_pw_start_mu);
@@ -1757,7 +1757,7 @@ static void cs_build(gval *g, vka_shader *cs, const vka_layout *lay, VkShaderMod
 typedef struct { vka_shader *sh; uint64_t cost; } cw_item;
 static int cw_cmp(const void *a, const void *b) { uint64_t x = ((const cw_item *)a)->cost, y = ((const cw_item *)b)->cost; return x < y ? -1 : x > y; }
 static void *cw_main(void *a) {
-    (void)a; pthread_setname_np(pthread_self(), "vk-cswarm"); vka_fp_host("vk-cswarm");
+    (void)a; pthread_setname_np(pthread_self(), "vk-cswarm"); vka_fp_host("vk-cswarm"); { void vka_perf_bg_thread(void); vka_perf_bg_thread(); }   // PEANUTS: DM_VK_ADPF_BG
     setpriority(PRIO_PROCESS, 0, 10);
     while (atomic_load(&g_pw_running) > 0) usleep(200000);   // the prewarm list first (its compute records are what the game met; the startup wait is theirs)
     int cap = VKA_ENV("DM_VK_CS_WARM_MAX", 256); if (cap < 1) return NULL;

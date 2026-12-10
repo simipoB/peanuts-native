@@ -36,6 +36,7 @@ static struct {
     // API 36: a session made from a creation config, marked as part of the graphics pipeline (the frame's work, CPU and GPU, rather than any thread's); the feature query
     void *(*cfg_create)(void); void (*cfg_release)(void *); void (*cfg_tids)(void *, const int32_t *, size_t); void (*cfg_target)(void *, int64_t); void (*cfg_pipeline)(void *, _Bool);
     int (*create_cfg)(APerformanceHintManager *, void *, APerformanceHintSession **); _Bool (*feature)(int);
+    int (*pref_eff)(APerformanceHintSession *, _Bool);   // PEANUTS: API 35, APerformanceHint_setPreferPowerEfficiency (DM_VK_ADPF_BG)
 } H;
 static pthread_mutex_t g_mu = PTHREAD_MUTEX_INITIALIZER;
 static APerformanceHintSession *g_s; static int g_state;   // 0 not tried, 1 usable, -1 not available / off
@@ -58,6 +59,7 @@ static int avail(void) {
     H.cfg_create = dlsym(h, "ASessionCreationConfig_create"); H.cfg_release = dlsym(h, "ASessionCreationConfig_release"); H.cfg_tids = dlsym(h, "ASessionCreationConfig_setTids");
     H.cfg_target = dlsym(h, "ASessionCreationConfig_setTargetWorkDurationNanos"); H.cfg_pipeline = dlsym(h, "ASessionCreationConfig_setGraphicsPipeline");
     H.create_cfg = dlsym(h, "APerformanceHint_createSessionUsingConfig"); H.feature = dlsym(h, "APerformanceHint_isFeatureSupported");
+    H.pref_eff = dlsym(h, "APerformanceHint_setPreferPowerEfficiency");   // PEANUTS: DM_VK_ADPF_BG
     if (H.feature) {   // APerformanceHintFeature in the NDK's order: sessions, power efficiency, surface binding, graphics pipeline, auto CPU, auto GPU
         static const char *const nm[] = {"sessions", "power efficiency", "surface binding", "graphics pipeline", "auto CPU", "auto GPU"};
         char b[160]; size_t o = 0; for (int i = 0; i < 6 && o < sizeof b; i++) o += (size_t)snprintf(b + o, sizeof b - o, "%s%s %d", i ? "," : "", nm[i], (int)H.feature(i));
@@ -84,6 +86,29 @@ static void session_update(void) {   // g_mu held
     if (!g_s) g_s = H.create(H.get(), g_tid, (size_t)g_nt, g_target);
     if (!g_s) { static int n; if (n++ < 2) VRED("ADPF session of %d threads not made", g_nt); }
     else VLOG("ADPF session%s: %d threads, target %.2f ms", pipe ? " (graphics pipeline)" : "", g_nt, g_target / 1e6);
+}
+// PEANUTS: DM_VK_ADPF_BG=1 (restart; default 0): the background pipeline threads (vk-prewarm, vk-psopt, vk-cswarm, vk-pcache) join a second ADPF session that prefers
+// power efficiency (APerformanceHint_setPreferPowerEfficiency, API 35): the platform may run them on efficient cores and at lower clocks, missing its target. They report
+// nothing (a 100 ms target). Off by default: the frame path sometimes waits for these threads (vka_pso.c raises a prewarm thread's priority while it does), and slower
+// pipeline work there is a stutter. Threads that have ended are dropped from the session whenever one joins
+static APerformanceHintSession *g_bg; static int32_t g_bgt[MAXT]; static int g_nbg;
+void vka_perf_bg_thread(void) {
+    static __thread int in;
+    if (in) return;
+    in = 1;
+    if (!VKA_ENV("DM_VK_ADPF_BG", 0) || !avail()) return;
+    pthread_mutex_lock(&g_mu);
+    if (!H.pref_eff) { static int told; if (!told++) VLOG("DM_VK_ADPF_BG: no APerformanceHint_setPreferPowerEfficiency (API 35) on this device: background threads stay outside ADPF"); pthread_mutex_unlock(&g_mu); return; }
+    int k = 0; for (int i = 0; i < g_nbg; i++) { char p[48]; snprintf(p, sizeof p, "/proc/self/task/%d", g_bgt[i]); if (!access(p, F_OK)) g_bgt[k++] = g_bgt[i]; }   // ended threads out
+    g_nbg = k;
+    if (g_nbg < MAXT) g_bgt[g_nbg++] = (int32_t)gettid();
+    if (!(g_bg && H.threads && !H.threads(g_bg, g_bgt, (size_t)g_nbg))) {
+        if (g_bg && H.close) H.close(g_bg);
+        g_bg = H.create(H.get(), g_bgt, (size_t)g_nbg, 100000000);
+        int r = g_bg ? H.pref_eff(g_bg, 1) : -1;
+        static int nl; if (nl++ < 4) VLOG("ADPF background session (DM_VK_ADPF_BG): %d threads, prefer power efficiency: %s (%d)", g_nbg, g_bg && !r ? "on" : "refused", r);
+    }
+    pthread_mutex_unlock(&g_mu);
 }
 // The calling thread takes part in frames: into the session (once)
 void vka_perf_thread(int nice) {

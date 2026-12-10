@@ -526,6 +526,14 @@ Frame pacing: the host's frame step, engine frame limiters, present intervals an
 - **Fix:** `DM_LONGFRAME_LAZY` (restart, default 1): the sampler starts at the first frame of 100 ms or more (that frame's line names no threads), reads at its period for 30 s after each long frame and 8 times slower otherwise. Hitches come in clusters (a load), so the ones after the first are named as before. `DM_LONGFRAME_LAZY=0` is the old sampler.
 <!-- PEANUTS end -->
 
+### Background pipeline threads at the clocks of the frame (Android, PEANUTS)
+
+<!-- PEANUTS begin: dm/gfx/vk_android/vka_perf.c vka_perf_bg_thread, DM_VK_ADPF_BG -->
+- **Symptom:** (Android) pipeline prewarming and optimizing (`vk-prewarm`, `vk-psopt`, `vk-cswarm`, `vk-pcache`) run for minutes after a start at whatever clock the frame's threads hold the cores at (code read 2026-12-09, not measured).
+- **Cause:** those threads are at nice 10 but in no ADPF session, so nothing tells the platform their work may run slower; the frame's session (`vka_perf_thread`) raises the clocks of the cluster they share.
+- **Fix:** `DM_VK_ADPF_BG=1` (opt-in, restart; API 35): they join a second session made with `APerformanceHint_setPreferPowerEfficiency(session, true)` and a 100 ms target, with no reports, so the platform may place them on efficient cores and lower clocks. Threads that have ended leave the session when the next one joins. The log says `ADPF background session (DM_VK_ADPF_BG): N threads, prefer power efficiency: on`. Off by default: the frame path sometimes waits for a pipeline from these threads (`vka_pso.c` raises a prewarm thread's priority while it does), and slower work there is a stutter; an S25+ A/B is listed in peanuts/docs/ADRENO.md.
+<!-- PEANUTS end -->
+
 ### The KGSL clock floor reaches the clock only through flagged commands on host-DCVS Adreno (Android)
 
 <!-- PEANUTS begin (upstream-candidate): the KGSL floor's beat, dm/peanuts/peanuts_gpufloor.c -->
