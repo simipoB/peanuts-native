@@ -330,6 +330,44 @@ static int fsr_ready(VkFormat fmt) {
     VLOG("FSR 1 upscale on (RCAS sharpness %.2f stops)", VKA_ENVF("DM_VK_FSR_SHARP", 0.25));
     return 1;
 }
+// PEANUTS: DM_VK_PRESENT_BARS=1 (live; default 1): the bars around a blitted picture are written black by blits from a 1x1 black image, so only the bars are written; with 0
+// (and when there is no picture) the whole swapchain image is cleared and the picture blitted over most of it, every present: on a 20:9 phone with a 16:9 game about four
+// fifths of the image written twice a frame. The image (R8G8B8A8_UNORM, which every Vulkan device can blit from) is made at its first use, cleared black in that command
+// buffer and kept for the session (the host's device is never destroyed); its one pixel is cleared again in every command buffer, so no submission depends on an earlier one. 0 = no image: the caller clears the whole image
+static VkImage g_black; static VkDeviceMemory g_black_mem; static int g_black_state;   // 0 not made, 1 made, -1 failed
+static int bars_black(VkCommandBuffer cb, uint32_t idx, int ew, int eh, int dx, int dy, int dw, int dh) {
+    if (!VKA_ENV("DM_VK_PRESENT_BARS", 1) || g_black_state < 0) return 0;
+    if (!g_black_state) {
+        VkImageCreateInfo ci = {VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO, .imageType = VK_IMAGE_TYPE_2D, .format = VK_FORMAT_R8G8B8A8_UNORM, .extent = {1, 1, 1}, .mipLevels = 1, .arrayLayers = 1,
+            .samples = VK_SAMPLE_COUNT_1_BIT, .tiling = VK_IMAGE_TILING_OPTIMAL, .usage = VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT};
+        VkResult r = vk.vkCreateImage(V.dev, &ci, NULL, &g_black);
+        VkMemoryRequirements mr = {0}; if (!r) vk.vkGetImageMemoryRequirements(V.dev, g_black, &mr);
+        VkMemoryAllocateInfo ai = {VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO, .allocationSize = mr.size, .memoryTypeIndex = vka_mem_type(mr.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, 0)};
+        if (!r && ai.memoryTypeIndex == UINT32_MAX) r = VK_ERROR_OUT_OF_DEVICE_MEMORY;
+        if (!r) r = vk.vkAllocateMemory(V.dev, &ai, NULL, &g_black_mem);
+        if (!r) r = vk.vkBindImageMemory(V.dev, g_black, g_black_mem, 0);
+        if (r) { VRED_ONCE("present bars: 1x1 black image: %d; the whole image is cleared", r); g_black_state = -1; return 0; }
+        g_black_state = 1;
+    }
+    {   // cleared in this command buffer, before its blits
+        // transfer-only barriers: the pixel is only ever cleared and blitted from (the previous present's blit read it: a read before this clear's write)
+        VkImageMemoryBarrier b0 = {VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER, .srcAccessMask = 0, .dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT, .oldLayout = VK_IMAGE_LAYOUT_UNDEFINED,
+            .newLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED, .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED, .image = g_black,
+            .subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1}}, b1 = b0;
+        vk.vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, NULL, 0, NULL, 1, &b0);
+        VkClearColorValue black = {{0, 0, 0, 1}}; VkImageSubresourceRange rg = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+        vk.vkCmdClearColorImage(cb, g_black, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &black, 1, &rg);
+        b1.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT; b1.dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT; b1.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL; b1.newLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+        vk.vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, NULL, 0, NULL, 1, &b1);
+    }
+    int x0 = dx < 0 ? 0 : dx, y0 = dy < 0 ? 0 : dy, x1 = dx + dw > ew ? ew : dx + dw, y1 = dy + dh > eh ? eh : dy + dh;   // the picture, on the image
+    int rc[4][4] = {{0, 0, ew, y0}, {0, y1, ew, eh}, {0, y0, x0, y1}, {x1, y0, ew, y1}}, n = 0;   // top, bottom, left, right
+    VkImageBlit b[4];
+    for (int i = 0; i < 4; i++) if (rc[i][2] > rc[i][0] && rc[i][3] > rc[i][1])
+        b[n++] = (VkImageBlit){{VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1}, {{0, 0, 0}, {1, 1, 1}}, {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1}, {{rc[i][0], rc[i][1], 0}, {rc[i][2], rc[i][3], 1}}};
+    if (n) vk.vkCmdBlitImage(cb, g_black, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, g_simg[idx], VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, (uint32_t)n, b, VK_FILTER_NEAREST);
+    return 1;
+}
 // Frame k's intermediate image freed: only frame k's submissions use it, so the caller has waited for frame k's fence (or the queue idle). Its descriptor set
 // g_fsr.set[k][1] is written again before its next use
 static void fsr_free(unsigned k) {
@@ -1020,6 +1058,7 @@ static int present_one(const pq_item *it) {
         blit = -1;
     } else vka_img_barrier(cb, g_simg[idx], VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
     if (blit < 0) {}
+    else if (blit > 0 && (dw < ew || dh < eh) && bars_black(cb, idx, ew, eh, dx, dy, dw, dh)) {}   // PEANUTS: DM_VK_PRESENT_BARS: the bars only (they and the picture do not overlap: no barrier between)
     else if (!blit || dw < ew || dh < eh) {   // the bars: dx or dy is 0 for a picture against an edge
         VkClearColorValue black = {{0, 0, 0, 1}}; VkImageSubresourceRange rg = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
         vk.vkCmdClearColorImage(cb, g_simg[idx], VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &black, 1, &rg);

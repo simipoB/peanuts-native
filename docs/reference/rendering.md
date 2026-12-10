@@ -741,6 +741,14 @@ The replay on Metal (`dm/gfx/nvn/nvn_mtl.m`) and the Vulkan and OpenGL layers. E
 - **Fix:** the present's own SGSR 1 pass (`vka_present.c` `sgsr_copy`, `dm/gfx/vk_android/sgsr/sgsr_present.frag`, SPIR-V in `vka_present_sgsr.h`): Qualcomm's mobile edge-direction shader in one fragment pass straight into the letterbox of the swapchain image, pre-rotated or not (the turns of the CRT look, now shared as `letterbox_turn` and `onepass_draw`), for a picture scaled up; `DM_VK_PRESENT_SGSR=1`, live, which the launcher sends for the SGSR 1 choice. The CRT look still wins over it, and it wins over FSR. A texture it cannot sample keeps the present's own path (`SGSR 1 wanted but not used` once in the log, only for a picture scaled up); `SGSR 1 upscale on` when its pipeline is made, and when it cannot be made the choice falls back to FSR 1, the present's upscale for SGSR 1 before (`SGSR 1: no pipeline: FSR 1 instead`; PEANUTS). Tests: `dm/tools/tests/test_android_panel.py` (the launcher's lines).
 - **Found on:** every Switch 1 game in handheld mode on the AYN Thor's 1920x1080 panel (BotW: 1280x720 handheld). Thor captures and frame times against bilinear and FSR 1 remain open.
 
+### Bars cleared under the whole picture at every Android present (PEANUTS)
+
+<!-- PEANUTS begin: dm/gfx/vk_android/vka_present.c bars_black, DM_VK_PRESENT_BARS -->
+- **Symptom:** (Android, Vulkan) on a phone whose screen is wider than the game's picture (20:9 against 16:9) every present writes about four fifths of the swapchain image twice: memory bandwidth, and so heat, for pixels nobody sees change (code read 2026-12-09, not measured).
+- **Cause:** the blit path (`vka_present.c`) cleared the whole swapchain image black (`vkCmdClearColorImage` takes no rectangle), then blitted the picture over its middle.
+- **Fix:** `DM_VK_PRESENT_BARS` (live, default 1): the bars (up to four rectangles around the picture) are blitted from a 1x1 black `R8G8B8A8_UNORM` image (`bars_black`; blitting from that format is required of every Vulkan device), made at first use and cleared again in each present's command buffer behind transfer-only barriers. The bars and the picture do not overlap, so no barrier sits between their blits. The whole-image clear stays for a present without a picture and with `DM_VK_PRESENT_BARS=0`; FSR, SGSR, the CRT look and the rotated copy draw their own black. Not measured on a device.
+<!-- PEANUTS end -->
+
 ### The NVN present crops by the vi layer crop
 
 - **Symptom:** in handheld mode the picture fills only two thirds of the screen's width and height, in the bottom-left corner (the top-left with the upper-left origin), the rest black.
