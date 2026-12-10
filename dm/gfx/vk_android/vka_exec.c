@@ -716,6 +716,9 @@ static inline void chunk_check(void) {
     uint64_t in = g_stat_draws - g_chunk_d0;
     if (g_chunk_draws > 0 && in >= (uint64_t)g_chunk_draws && vka_rp_split_ok(&S.rt, S.has_rt)) { vka_rp_end(); chunk(); return; }
     int cp = VKA_ENV("DM_VK_CHUNK_PASS", VKA_CHUNK_PASS_DEFAULT);   // PEANUTS: the default above
+    // PEANUTS: DM_VK_CHUNK_AUTO=1 (live; default 1): in headroom mode (the thermal governor's stage 1 and up, vka_perf.c DM_THERMAL_GOV) no split inside a pass: each
+    // costs a store and a load of the pass's targets through RAM on a tiler, bandwidth that is heat; the splits between passes stay, so the GPU still starts early
+    { int dm_thermal_gov_stage(void); if (cp > 0 && VKA_ENV("DM_VK_CHUNK_AUTO", 1) && dm_thermal_gov_stage() >= 1) cp = 0; }
     if (cp > 0 && in >= (uint64_t)cp && vka_rp_open_for(&S.rt, S.has_rt)) {
         uint32_t w = 0, h = 0; int dep = vka_rp_depth(&w, &h);
         if ((uint64_t)w * h >= (16ull << 20)) return;   // a 6400x6400 ink map costs ~400 MB to store and load on a tiler: never split it mid-pass for chunking
