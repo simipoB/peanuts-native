@@ -799,3 +799,10 @@ Games read this count as a position in their own command memory and size their h
 - **Cause:** `nvnSyncWait()` (`dm/gfx/nvn/hle_nvn.c`) returned `NVN_SYNC_WAIT_RESULT_TIMEOUT_EXPIRED` when called on a sync object that had never been fenced (`!o->fenced`), inconsistent with `nvnQueueWaitSync()` and real NVN semantics where an unfenced/initialized sync is already signaled.
 - **Fix:** return `NVN_SYNC_WAIT_RESULT_ALREADY_SIGNALED` when `!o->fenced` in `nvnSyncWait()`. Checked in `dm/gfx/tests/t_nvn.c`.
 - **Found on:** DOOM (2016) (1.4.1, profile pending).
+
+### A direct triangle list contains restart markers
+
+- **Symptom:** an indexed triangle list containing restart markers can connect vertices across the end of one primitive run and the beginning of the next on Android Vulkan.
+- **Cause:** the Vulkan replay leaves primitive restart disabled on list topologies. Passing the NVN list unchanged treats the marker and incomplete runs as ordinary indices.
+- **Fix:** for direct triangle lists, compact complete triangles into a scratch index buffer and reset the grouping at each NVN restart index. Keep the draw's base vertex, base instance and instance count.
+- **Found on:** NVN restart-separated triangle lists, covered by a synthetic index stream with consecutive markers and incomplete runs. Upstream PR #2665 documents the Metal case.
