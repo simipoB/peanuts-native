@@ -1230,3 +1230,11 @@ Most service calls can be found before they crash, before the first boot or the 
 - **Cause:** the host answers every network query as offline. The game's checks go through more than nifm: a monitor thread polling `nifm::IsNetworkAvailable` every 3 s, a request task, the network clock, and an HTTP layer asking `nifm::GetCurrentProxySetting` and `nsd::ResolveEx` before each request.
 - **Fix:** a profile's `option DM_ONLINE` row (Game settings) sets `DM_ONLINE=1` (`hle.h` `dm_online`, from Banana Native): nifm reports the network available with a private address and no proxy, the network clock task succeeds and the network clock reads the user clock (accurate), and `nsd::Resolve` / `ResolveEx` keep the name. Every socket call still fails, so nothing is sent. Peanuts' local network mode with a co-op node is unchanged. Open: which of these the game's label reads; a label that follows a server answer cannot be faked here.
 - **Found on:** [Pokemon Pokopia](../../dm/games/0400A3A01EE4C000/README.md).
+
+### Creating an ssl context needs no network
+
+- **Symptom:** the game ends right after `nnMain`, with a crash in its own cleanup on an object it had not created yet (DRAGON QUEST BUILDERS 2: `CRASH sig=11 addr=0x60db0` at `main+0x2676c8`, x0 = 0, the callers `main+0x85210` and `main+0x7fabf8`). No red line.
+- **Cause:** `ssl::Context::Create` failed in the host's offline stubs. A context is a session of the console's own ssl service, so it succeeds on Horizon with no network; only a connection needs one. The game's online library treats the failure as fatal, and its startup (`main+0x84a60`) returns false.
+- **Fix:** `Context::Create` and `Context::Destroy` succeed and connect to nothing (`hle_net.c`). `Connection::Create` and the rest still fail, as they do with no network.
+- **Found on:** [DRAGON QUEST BUILDERS 2](../../dm/games/010042000A986000/README.md) (SDK 5.4.0). 53 of 82 games surveyed import the call.
+
