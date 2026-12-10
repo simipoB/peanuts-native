@@ -406,7 +406,7 @@ static int init_once(void) {
     if (!vk.vkCmdPushDescriptorSetKHR) vk.vkCmdPushDescriptorSetKHR = (PFN_vkCmdPushDescriptorSetKHR)vk.vkGetDeviceProcAddr(V.dev, "vkCmdPushDescriptorSet");   // core in 1.4
     if (!vk.vkCmdPushDescriptorSetKHR) V.push_desc = 0, V.max_push = 0;
     if (!vk.vkCmdSetVertexInputEXT) V.vin_dyn = 0;
-    { uint32_t dv = V.props.driverVersion; V.qcom_old = V.driver_id == VK_DRIVER_ID_QUALCOMM_PROPRIETARY && (dv >> 22) == 512 && (dv >> 12 & 0x3ff) < 800; }
+    { uint32_t dv = V.props.driverVersion; V.qcom_old = V.driver_id == VK_DRIVER_ID_QUALCOMM_PROPRIETARY && ((dv >> 22) < 512 || ((dv >> 22) == 512 && (dv >> 12 & 0x3ff) < 800)); }   // PEANUTS: a major below 512 is older too (was: 512 only)
     // VK_EXT_vertex_input_dynamic_state on Qualcomm's own driver before 512.800: the Adreno 740's 512.676.53 (AYN Thor) draws Fire Emblem Fortune's Weave's skinned
     // characters as long spikes with the vertex input set per draw (vkCmdSetVertexInputEXT); 512.800 (Adreno 830), 512.863 and Turnip draw them correctly, and so
     // does 512.676 with the vertex input in the pipeline (the path of a device without the extension), which it gets here. DM_VK_VIN_DYN (restart only): 0 off, 1 on
@@ -1194,9 +1194,14 @@ int64_t vka_cap_period_clamp(int64_t ns) {
     }
     return ns;
 }
+// PEANUTS: DM_VK_GPU_FLOOR_FIXED=1 (live; default 1): a game that holds one period, its shortest, for 600 presents (vka_floorper.h) is aimed at that period (at most
+// 33.3 ms) instead of 16.7 ms. Before, a fixed 30 fps game's frames always read as late against 16.7 ms and the auto floor held the highest clock in every scene
+_Atomic int64_t vka_period_fixed_ns;   // vka_perf.c vka_perf_frame: the held period, 0 = none
 int64_t vka_floor_period_ns(void) {
     double ms = VKA_ENVF("DM_VK_GPU_FLOOR_PERIOD", 0.0);
     if (ms >= 4 && ms <= 200) return (int64_t)(ms * 1e6);
+    int64_t fx = atomic_load_explicit(&vka_period_fixed_ns, memory_order_relaxed);
+    if (fx > 0 && VKA_ENV("DM_VK_GPU_FLOOR_FIXED", 1)) return vka_cap_period_clamp(fx);   // PEANUTS
     int64_t m = atomic_load_explicit(&vka_period_min_ns, memory_order_relaxed), v = 16666667;
     return vka_cap_period_clamp(m >= 4000000 && m < v ? m : v);   // PEANUTS: (vka_cap_period_clamp)
 }
@@ -1358,7 +1363,9 @@ static void floor_set_(int s, int tail, int again) {   // again: send it even if
 // end failed, and the floor could drop with a counted submission still on the GPU
 // PEANUTS: DM_VK_GPU_FLOOR_AUTO's default is 1 on "highest only" kernels (8 Gen 2 / 8 Gen 3 with Turnip, g_kg_host), where the fixed floor is the highest clock in
 // every scene (the beat, dm/peanuts/peanuts_gpufloor.c) and phones ran warmer from 0.1.8 (#606); 0 elsewhere as before
-static int floor_mode(void) { return V.perf_hint || g_kg_n ? VKA_ENV("DM_VK_GPU_FLOOR_AUTO", !V.perf_hint && g_kg_host ? 1 : 0) : -1; }
+// PEANUTS: and 1 on Qualcomm's driver 512.800 or later (the queue hint takes a scaled level, so the 25 % steps reach the clock): with 0 the floor was the highest clock
+// for the whole session there, at a locked 30 with headroom too (vka_auto.h, its [auto] line)
+static int floor_mode(void) { return V.perf_hint || g_kg_n ? VKA_ENV("DM_VK_GPU_FLOOR_AUTO", (!V.perf_hint && g_kg_host) || (V.driver_id == VK_DRIVER_ID_QUALCOMM_PROPRIETARY && !V.qcom_old) ? 1 : 0) : -1; }
 static int floor_top(void) { int s = VKA_ENV("DM_VK_GPU_FLOOR", 100); return s < 0 ? 0 : s > 100 ? 100 : s; }
 // The floor without VK_QCOM_queue_perf_hint and without the KGSL constraint above (a driver that is not on KGSL, or DM_VK_GPU_FLOOR_KGSL=0): the ADPF session (vka_perf.c) reports each frame's span (recording start to the GPU end of
 // its last submission) with its GPU time against the shortest period, so the system raises the clocks the frame's work runs on when the frame takes longer than the period

@@ -596,7 +596,8 @@ DM_VK_GPUPROF_LIST	developer	Diagnostics			text			both
 DM_VK_GPUPROF_SPLIT	developer	Diagnostics			text			both						
 DM_VK_GPU_FLOOR	developer	Graphics			text			both						
 DM_VK_GPU_FLOOR_ADPF	developer	Graphics			text			both						
-DM_VK_GPU_FLOOR_AUTO	developer	Graphics			text			both						
+DM_VK_GPU_FLOOR_AUTO	developer	Graphics			text		1 on Qualcomm's driver 512.800 or later and on highest-only KGSL kernels with Turnip, else 0	both						
+DM_VK_GPU_FLOOR_FIXED	developer	Graphics			text		1	both						
 DM_VK_GPU_FLOOR_HI	developer	Graphics			text			both						
 DM_VK_GPU_FLOOR_KGSL	developer	Graphics			text			both						
 DM_VK_GPU_FLOOR_LO	developer	Graphics			text			both						

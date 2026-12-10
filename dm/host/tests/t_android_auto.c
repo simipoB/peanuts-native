@@ -50,7 +50,8 @@ int main(void) {
     CHECK((v = val(r, n, "DM_VK_MESH_PREPASS_SKIP")) && !strcmp(v, "1"), "Qualcomm with mesh shaders: prepass cut");
     // ... a profile without those keys and a device without the mesh extension: only GS fill (and partial pushes, PEANUTS: #503)
     n = vka_auto_rules(&(vka_auto_in){.driver_id = VKA_DRV_QCOM, .memu = 1}, r, 16);
-    CHECK(n == 4 && val(r, n, "DM_VK_GS_FILL") && (v = val(r, n, "DM_VK_PUSH_DELTA")) && !strcmp(v, "1"), "Qualcomm, no mesh extension, empty profile: GS fill, push delta, discards and declared image formats off only (%d)", n);   // PEANUTS: #503, DM_VK_IMG_DECL, DM_VK_DISCARD
+    CHECK(n == 5 && val(r, n, "DM_VK_GS_FILL") && (v = val(r, n, "DM_VK_PUSH_DELTA")) && !strcmp(v, "1"), "Qualcomm, no mesh extension, empty profile: GS fill, push delta, discards, declared image formats off and the auto GPU floor only (%d)", n);   // PEANUTS: #503, DM_VK_IMG_DECL, DM_VK_DISCARD, DM_VK_GPU_FLOOR_AUTO
+    CHECK((v = val(r, n, "DM_VK_GPU_FLOOR_AUTO")) && !strcmp(v, "1"), "Qualcomm 512.800+: the GPU clock floor follows the frame");   // PEANUTS
     CHECK((v = val(r, n, "DM_VK_DISCARD")) && !strcmp(v, "1"), "Qualcomm: discards as loadOp DONT_CARE");   // PEANUTS
     CHECK((v = val(r, n, "DM_VK_IMG_DECL")) && !strcmp(v, "0"), "Qualcomm: shader images not viewed in their declared format");   // PEANUTS
 
@@ -62,6 +63,7 @@ int main(void) {
     CHECK((v = val(r, n, "DM_VK_DEPTH_ONLY_BLEND")) && !strcmp(v, "1"), "old Qualcomm: draws that write no colour blend their targets");   // PEANUTS
     n = vka_auto_rules(&(vka_auto_in){.driver_id = VKA_DRV_QCOM, .qcom_old = 1, .memu = 1}, r, 16);
     CHECK(!val(r, n, "DM_VK_VIN_DYN"), "old Qualcomm without the extension: nothing to turn off");
+    CHECK(!val(r, n, "DM_VK_GPU_FLOOR_AUTO"), "old Qualcomm: the fixed GPU floor as before");   // PEANUTS
     // PEANUTS begin: push descriptors off for layouts only with the profile's push_desc_qcom_old off (#888); a profile without it keeps them on, as before the switch
     CHECK(!val(r, n, "DM_VK_PUSH_DESC"), "old Qualcomm, profile without push_desc_qcom_old: push descriptors stay on");
     CHECK(n == 7 && (v = val(r, n, "DM_VK_DEPTH_ONLY_BLEND")) && !strcmp(v, "1"), "old Qualcomm, empty profile: 7 rules with the depth-only blend, got %d", n);   // PEANUTS: DM_VK_DEPTH_ONLY_BLEND (prewarm, dynamic filter, depth-only blend, GS fill, declared image formats off, push delta, discards)

@@ -9,6 +9,7 @@
 // stretch and 94-98 ms after 2.6 s of idle GPU: its clock follows load). DM_VK_ADPF_GPU=0 (live) reports CPU time only
 #if defined(__ANDROID__)
 #include "vka.h"
+#include "vka_floorper.h"   // PEANUTS: DM_VK_GPU_FLOOR_FIXED
 #include <dlfcn.h>
 #include <stdlib.h>
 #include <sys/resource.h>
@@ -126,6 +127,9 @@ void vka_perf_frame(double period_s) {
         extern _Atomic int64_t vka_period_min_ns; int64_t p = (int64_t)(period_s * 1e9), m = atomic_load_explicit(&vka_period_min_ns, memory_order_relaxed);
         if (cand && p >= cand - cand / 50 && p <= cand + cand / 50) run++; else { cand = p; run = 1; }
         if (run >= 60 && (!m || cand < m)) atomic_store_explicit(&vka_period_min_ns, cand, memory_order_relaxed);
+        // PEANUTS: DM_VK_GPU_FLOOR_FIXED: the period a fixed-rate game holds (vka_floorper.h), the floor's target instead of the shortest-period rule's 16.7 ms
+        { static vkfp_state fp; extern _Atomic int64_t vka_period_fixed_ns; int64_t a = vkfp_feed(&fp, p), was = atomic_exchange_explicit(&vka_period_fixed_ns, a, memory_order_relaxed);
+          if ((a > 0) != (was > 0)) VLOG("GPU clock floor target: %s (DM_VK_GPU_FLOOR_FIXED)", a > 0 ? "the period the game holds" : "the game's shortest period again"); }
     }
     if (!avail()) return;
     vka_perf_thread(0);

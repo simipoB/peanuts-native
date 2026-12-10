@@ -72,7 +72,8 @@ measured on that driver here.
   cores at 75 % of it or more, never on small cores. On an 8 Elite (2 x 4.32 + 6 x 3.53 GHz) and an 8 Elite Gen 5 (2 x 4.6 + 6 x 3.62) that is
   2 prime / 6 performance; no SoC names.
 - **GPU clock floor:** aims at the active frame cap's period (`vka_cap_period_clamp`), so a game capped at 30 does not pay for 60 fps headroom; on
-  Qualcomm's driver the floor is the queue hint, applied with each submission.
+  Qualcomm's driver the floor is the queue hint, applied with each submission. Since 2026-12-09 (branch thermal) it follows the frame on
+  Qualcomm 512.800+ (`DM_VK_GPU_FLOOR_AUTO`) and aims at the period a fixed game holds (`DM_VK_GPU_FLOOR_FIXED`); see the thermal section.
 - **8-bit indices** (`indexTypeUint8`, `V.idx8`; widened on the CPU without it), **graphics pipeline libraries** (`V.gpl`) and
   **attachment feedback loops** (`VK_EXT_attachment_feedback_loop_layout`, `vka_dloop.h`) are already used where the driver has them.
 
