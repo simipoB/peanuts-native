@@ -3497,7 +3497,7 @@ static int *g_sdirty; static int g_nsd, g_sdcap;
 static uint8_t *g_sdflag;
 static VkDescriptorSetLayout g_dsl; static VkDescriptorPool g_dpool; static VkDescriptorSet g_set;
 static uint32_t g_ntex_slots, g_nsamp_slots, g_nimg_slots;
-typedef struct { samp_par p; VkSampler s; } samp_ent; static samp_ent *g_samp; static int g_nsamp;
+typedef struct { samp_par p; VkSampler s; int amax; } samp_ent; static samp_ent *g_samp; static int g_nsamp;   // PEANUTS: amax, the DM_VK_ANISO_MAX it was made under
 static VkSampler (*g_sres)[2]; static int g_nsres;   // PEANUTS: registered sampler and its nearest-only variant, found once per registration
 static VkImageView g_null_view;
 
@@ -3751,12 +3751,18 @@ static VkSamplerAddressMode wrap(int w) {
     default: return VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
     }
 }
+// PEANUTS: DM_VK_ANISO_MAX=<n> (live; default 0 = the game's own): no sampler filters with more than n samples along its axis of anisotropy (1: none). On a tiler each
+// extra anisotropic tap is more texture bandwidth in every pass that samples at a grazing angle; the game's 16x is often more than a phone screen shows. A change applies
+// to every registered sampler at the next submission (aniso_check_locked: as if each were registered again); each change makes new samplers beside the old ones
+static int aniso_max(void) { int m = VKA_ENV("DM_VK_ANISO_MAX", 0); return m < 0 ? 0 : m; }
 static VkSampler sampler_of(const samp_par *p) {
-    for (int i = 0; i < g_nsamp; i++) if (!memcmp(&g_samp[i].p, p, sizeof *p)) return g_samp[i].s;
+    int amax = aniso_max();   // PEANUTS: (DM_VK_ANISO_MAX)
+    for (int i = 0; i < g_nsamp; i++) if (g_samp[i].amax == amax && !memcmp(&g_samp[i].p, p, sizeof *p)) return g_samp[i].s;
     // PEANUTS: direct descriptors use these sampler objects too, even when no bindless sampler table was allocated.
     if ((uint32_t)g_nsamp >= V.props.limits.maxSamplerAllocationCount) { VRED_ONCE("guest sampler cache reached the device sampler limit (%u)", V.props.limits.maxSamplerAllocationCount); return VK_NULL_HANDLE; }
     int mip = p->minf >= NVN_MIN_FILTER_NEAREST_MIPMAP_NEAREST;
     float aniso = p->aniso > 1 ? (p->aniso < V.props.limits.maxSamplerAnisotropy ? p->aniso : V.props.limits.maxSamplerAnisotropy) : 1;
+    if (amax > 0 && aniso > (float)amax) aniso = (float)amax;   // PEANUTS: DM_VK_ANISO_MAX
     float bias = p->lod_bias, bl = V.props.limits.maxSamplerLodBias; if (bias > bl) bias = bl; if (bias < -bl) bias = -bl;
     int white = p->border[0] > 0.5f && p->border[3] > 0.5f, opaque = p->border[3] > 0.5f;
     VkSamplerCreateInfo ci = {VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO,
@@ -3777,7 +3783,7 @@ static VkSampler sampler_of(const samp_par *p) {
     } else if (p->reduction) VRED_ONCE("sampler reduction mode %d not applied: not an NVN reduction mode", p->reduction);
     VkSampler s = VK_NULL_HANDLE;
     if (vk.vkCreateSampler(V.dev, &ci, NULL, &s)) return VK_NULL_HANDLE;
-    g_samp = realloc(g_samp, (size_t)(g_nsamp + 1) * sizeof *g_samp); g_samp[g_nsamp++] = (samp_ent){*p, s};
+    g_samp = realloc(g_samp, (size_t)(g_nsamp + 1) * sizeof *g_samp); g_samp[g_nsamp++] = (samp_ent){*p, s, amax};
     return s;
 }
 static VkComponentSwizzle swz1(int n) { return n >= 0 && n <= 5 ? (VkComponentSwizzle)(n + 1) : VK_COMPONENT_SWIZZLE_IDENTITY; }   // NVN ZERO ONE R G B A = Vulkan's minus 1
@@ -4760,11 +4766,26 @@ VkSampler vka_samp_default(void) {
     return s;
 }
 
+// PEANUTS: DM_VK_ANISO_MAX changed (live): every registered sampler is taken again, as a registration does (its resolved samplers dropped, its version raised so the
+// recording memos miss, its bindless slot written again at this flush). g_tmu held
+static void aniso_check_locked(void) {
+    static int seen = -1; int m = aniso_max();
+    if (seen < 0 || m == seen) { seen = m; return; }
+    seen = m; int n = 0;
+    for (int id = 1; id < g_nsreg && id < 4096 * 8; id++) {
+        if (!g_sver || !atomic_load_explicit(&g_sver[id], memory_order_relaxed)) continue;   // never registered
+        if (id < g_nsres) memset(g_sres[id], 0, sizeof g_sres[id]);
+        atomic_fetch_add_explicit(&g_sver[id], 1, memory_order_release);
+        dirty(&g_sdirty, &g_nsd, &g_sdcap, &g_sdflag, 4096 * 8, id); n++;
+    }
+    VLOG("DM_VK_ANISO_MAX=%d: %d samplers taken again%s", m, n, m ? "" : " (the game's own anisotropy)");
+}
 void vka_tex_prepare(VkCommandBuffer cb, uint64_t fence) {   // PEANUTS: image retirement covers the recording submission
     bindless_init();
     nvn_pool_use(1);   // the re-uploads below read guest storage: no pool is finalized (and unmapped) under them. Taken before g_tmu, as write_tex does
     pthread_mutex_lock(&g_tmu);
     g_recorded_fence = vto_retire_fence(g_recorded_fence, fence);   // PEANUTS: before draining writes or releasing the table lock; never move back on another queue
+    aniso_check_locked();   // PEANUTS: DM_VK_ANISO_MAX
     pfb_consume_locked();   // the texture IDs read through the pool in submissions done: their images stamped used, null slots written again with their images ("Texture pool reads")
     vka_tex_prune_locked();   // (the limit measured again every 60 frames; nothing to do under it)
     // PEANUTS: fallback for reads the draw/dispatch hook cannot see: a bindless texture-pool handle is read with

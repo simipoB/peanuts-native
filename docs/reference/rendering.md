@@ -343,6 +343,14 @@ The replay on Metal (`dm/gfx/nvn/nvn_mtl.m`) and the Vulkan and OpenGL layers. E
 - **Fix:** `samp_by_id` (NVN) and `vkCreateSampler` set it, clamped to that range (Vulkan to the ±15 the device reports as `maxSamplerLodBias`).
 - **Found on:** [Super Mario Galaxy](../../dm/games/010099C022B96000/README.md) (the Vulkan red line). MacNativeGames uses the property for its own MetalFX bias, which pointed to it.
 
+### An anisotropy cap for the replay (Android, PEANUTS)
+
+<!-- PEANUTS begin: dm/gfx/vk_android/vka_tex.c sampler_of, aniso_check_locked, DM_VK_ANISO_MAX -->
+- **Symptom:** (Android) a game's samplers ask for up to 16x anisotropic filtering, and the replay passed it through up to the device's limit: each extra tap is texture bandwidth in every pass that samples a surface at a grazing angle, more than a phone screen shows (code read 2026-12-09, not measured).
+- **Cause:** `sampler_of` took the registration's anisotropy as it came, with no cap of the host's.
+- **Fix:** `DM_VK_ANISO_MAX=<n>` (live, default 0 = the game's own): at most n (1 turns anisotropic filtering off). The sampler cache's key holds the cap a sampler was made under, and a change of the cap takes every registered sampler again at the next submission (`aniso_check_locked`, in `vka_tex_prepare`): its resolved samplers dropped, its version raised so the recording memos miss, its bindless slot written again, as a registration does. Each change makes new samplers beside the old ones (they count toward `maxSamplerAllocationCount`), so it is for A/B runs, not a slider to drag. The log says `DM_VK_ANISO_MAX=N: M samplers taken again`. Not measured on a device.
+<!-- PEANUTS end -->
+
 ### Border colours Metal has no sampler state for
 
 - **Symptom:** whatever a game keeps in a texture that it samples past its edge with clamp-to-border reads the wrong value there: grass flattened along Link's path in Tears of the Kingdom, its bend map filled with "bent" wherever the window scrolled.
