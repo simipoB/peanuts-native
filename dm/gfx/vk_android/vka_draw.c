@@ -1547,16 +1547,17 @@ static int tex_peek_any(void) {
 }
 static int g_class_nlog;
 static void class_note(const vka_shader *sh, int st, const vka_res *r, int tid, int storage) {
-    static uint64_t seen[4096];
+    // Only mismatches are kept (at most 64), so a lookup walks no more than the ones logged (upstream 5c91bda3c, 03f29ab4b): the table used to take every key, matching
+    // ones too; a game with no mismatch (MKW) filled it, and every key not in it then walked all 4096 slots on each texture binding of each draw, a quarter of the
+    // replay thread's CPU on an AYN Thor (upstream simpleperf). A key is logged when any texture bound there is of another class, not only the first one seen
+    static uint64_t seen[64];
     if (g_class_nlog >= 64) return;   // PEANUTS(upstream-candidate)
     int want = r->dim & DMSH_VK_DIM_SINT ? 2 : r->dim & DMSH_VK_DIM_UINT ? 1 : 0;
-    uint64_t h = (sh->key ^ (uint64_t)st << 56 ^ (uint64_t)r->binding << 40 ^ (uint64_t)want << 38) | 1;
-    uint32_t s = (uint32_t)(h * 0x9e3779b97f4a7c15ull >> 52);
-    for (uint32_t n = 0; n < 4096; n++, s = (s + 1) & 4095) { if (seen[s] == h) return; if (!seen[s]) break; }
-    seen[s] = h;
     int have = vka_tex_id_class_rec(tid);
     if (have == want) return;
-    g_class_nlog++;
+    uint64_t h = sh->key ^ (uint64_t)st << 56 ^ (uint64_t)r->binding << 40 ^ (uint64_t)want << 38;
+    for (int i = 0; i < g_class_nlog; i++) if (seen[i] == h) return;
+    seen[g_class_nlog++] = h;
     static const char *cn[3] = {"float", "uint", "sint"}; char why[320]; vka_tex_id_desc(tid, why, sizeof why);
     VLOG("class: shader %016llx stage %d binding %u declares a %s %s, texture ID %d is %s (%s)", (unsigned long long)sh->key, st, r->binding, cn[want], storage ? "image" : "texture", tid, cn[have], why);
 }
