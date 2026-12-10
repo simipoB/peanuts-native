@@ -330,6 +330,17 @@ static int fsr_ready(VkFormat fmt) {
     VLOG("FSR 1 upscale on (RCAS sharpness %.2f stops)", VKA_ENVF("DM_VK_FSR_SHARP", 0.25));
     return 1;
 }
+// PEANUTS: DM_VK_PRESENT_SCOPED=1 (live; default 1; and DM_VK_BAR_SCOPED): the blit path's barriers scoped to the transfers they order instead of ALL_COMMANDS -> ALL_COMMANDS.
+// A full barrier's second scope is every later command on the queue, so the next frame's replay (submitted after this command buffer) could start nothing, not even its
+// vertex or fragment work, until the present's blit was done. Scoped, only later transfers wait. Every step after the blit (the overlay, the screenshot, the readback)
+// begins with its own ALL_COMMANDS barrier, which chains from a TRANSFER second scope; the present engine waits on the submission's semaphore
+static int present_scoped(void) { return VKA_ENV("DM_VK_PRESENT_SCOPED", 1) && vka_bar_scoped(); }
+static void sc_img(VkCommandBuffer cb, VkImage img, VkImageLayout from, VkImageLayout to, VkAccessFlags sa, VkAccessFlags da) {   // a transfer -> transfer layout change of a colour image
+    if (!present_scoped()) { vka_img_barrier(cb, img, VK_IMAGE_ASPECT_COLOR_BIT, from, to); return; }
+    VkImageMemoryBarrier b = {VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER, .srcAccessMask = sa, .dstAccessMask = da, .oldLayout = from, .newLayout = to,
+        .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED, .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED, .image = img, .subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1}};
+    vk.vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, NULL, 0, NULL, 1, &b);
+}
 // PEANUTS: DM_VK_PRESENT_BARS=1 (live; default 1): the bars around a blitted picture are written black by blits from a 1x1 black image, so only the bars are written; with 0
 // (and when there is no picture) the whole swapchain image is cleared and the picture blitted over most of it, every present: on a 20:9 phone with a 16:9 game about four
 // fifths of the image written twice a frame. The image (R8G8B8A8_UNORM, which every Vulkan device can blit from) is made at its first use, cleared black in that command
@@ -1056,22 +1067,24 @@ static int present_one(const pq_item *it) {
         else if (im) VRED_ONCE("window texture serial %llu (format %#x) cannot be sampled for the rotated copy: presented black", (unsigned long long)im->serial, im->d.format);
         rot_copy(cb, k, idx, im, ok, cx, cy, cw, ch, dx, dy, dw, dh, !!(fp.optimalTilingFeatures & VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT));
         blit = -1;
-    } else vka_img_barrier(cb, g_simg[idx], VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+    } else sc_img(cb, g_simg[idx], VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 0, VK_ACCESS_TRANSFER_WRITE_BIT);   // PEANUTS: (scoped; the acquire's wait is ALL_COMMANDS)
     if (blit < 0) {}
     else if (blit > 0 && (dw < ew || dh < eh) && bars_black(cb, idx, ew, eh, dx, dy, dw, dh)) {}   // PEANUTS: DM_VK_PRESENT_BARS: the bars only (they and the picture do not overlap: no barrier between)
     else if (!blit || dw < ew || dh < eh) {   // the bars: dx or dy is 0 for a picture against an edge
         VkClearColorValue black = {{0, 0, 0, 1}}; VkImageSubresourceRange rg = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
         vk.vkCmdClearColorImage(cb, g_simg[idx], VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &black, 1, &rg);
-        vka_barrier(cb);
+        if (present_scoped()) vka_barrier_stages(cb, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT);   // PEANUTS: the clear before the blit over it
+        else vka_barrier(cb);
     }
     if (blit > 0) {
-        vka_barrier(cb);   // the replay's writes to the window texture (earlier submissions, in submission order)
+        if (present_scoped()) vka_barrier_stages(cb, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_ACCESS_MEMORY_WRITE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_READ_BIT);   // PEANUTS: (scoped: only the blit waits)
+        else vka_barrier(cb);   // the replay's writes to the window texture (earlier submissions, in submission order)
         int y0 = cy, y1 = cy + ch; if (vka_present_origin_ll()) { y0 = cy + ch; y1 = cy; }   // lower-left origin: the window texture is stored bottom-up (PEANUTS: the window's origin, vka_present_origin_ll)
         VkImageBlit b = {{VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1}, {{cx, y0, 0}, {cx + cw, y1, 1}}, {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1}, {{dx, dy, 0}, {dx + dw, dy + dh, 1}}};
         vk.vkCmdBlitImage(cb, im->img, VK_IMAGE_LAYOUT_GENERAL, g_simg[idx], VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &b,
                           (fp.optimalTilingFeatures & VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT) && !VKA_ENV("DM_VK_PRESENT_NEAREST", 0) ? VK_FILTER_LINEAR : VK_FILTER_NEAREST);
     } else if (im && !blit) VRED_ONCE("window texture serial %llu (format %#x) cannot be blitted to the swapchain: presented black", (unsigned long long)im->serial, im->d.format);
-    if (blit >= 0) vka_img_barrier(cb, g_simg[idx], VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR);
+    if (blit >= 0) sc_img(cb, g_simg[idx], VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR, VK_ACCESS_TRANSFER_WRITE_BIT, 0);   // PEANUTS: (scoped; the submission's semaphore orders the present)
     ovl_draw(cb, k, idx);   // the launcher's overlay over the picture (generated frames too)
     if (!it->src) vka_ctl_shot_record(cb, im, g_pfmt, cx, cy, cw, ch);   // the game's own frames only
     if (rb) vka_rb_record(cb);   // PEANUTS: texture readback: a companion's queued copies ride in this command buffer (above)
