@@ -46,7 +46,7 @@ static int vka_placed_probe(void) {
         r = vk.vkMapMemory2KHR(V.dev, &mi, &q);
         if (!r && q == at) { volatile uint32_t *w = q; w[0] = 0x5eed1234u; w[n / 4 - 1] = 0xc0ffee00u; ok = w[0] == 0x5eed1234u && w[n / 4 - 1] == 0xc0ffee00u; }
         if (!r) { VkMemoryUnmapInfoKHR ui = {VK_STRUCTURE_TYPE_MEMORY_UNMAP_INFO_KHR, .memory = mem}; vk.vkUnmapMemory2KHR(V.dev, &ui); }
-        munmap(at, n);
+        vka_probe_unreserve(at, n, (uintptr_t)at, (size_t)n);   // (not munmap(at): the span handed to the driver may be another thread's by now, even after a failed map)
     }
     vk.vkFreeMemory(V.dev, mem, NULL);
     VLOG("placed maps: not advertised by the driver; a placed map %s (vkMapMemory2 %d, asked %p, got %p)%s", ok ? "works" : "does not work", r, at, q,
