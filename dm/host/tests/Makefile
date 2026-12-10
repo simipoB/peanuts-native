@@ -673,6 +673,23 @@ $(B)/t_android_psosync: t_android_psosync.c $(VKA)/vka_psosync.h | $(B)
 android-psosync: $(B)/t_android_psosync
 	$(B)/t_android_psosync
 # PEANUTS end
+# PEANUTS begin: the frame path's bounded pipeline wait (vka_psobudget.h; vka_pso.c bw_wait), the pipeline threads by big cores (vka_bigcores.h; DM_VK_PREWARM_BIG)
+# and the image cache's memory levels (vka_memlevel.h; vka_tex.c img_age_evict_locked). Built with run; android-psobudget / android-bigcores / android-memlevel each build and run one
+run: $(B)/t_android_psobudget $(B)/t_android_bigcores $(B)/t_android_memlevel
+$(B)/t_android_psobudget: t_android_psobudget.c $(VKA)/vka_psobudget.h | $(B)
+	$(CLANG) -O1 -g -Wall -Werror -Wno-unused-function -fsanitize=address,undefined -I.. -o $@ t_android_psobudget.c
+$(B)/t_android_bigcores: t_android_bigcores.c $(VKA)/vka_bigcores.h | $(B)
+	$(CLANG) -O1 -g -Wall -Werror -Wno-unused-function -fsanitize=address,undefined -I.. -o $@ t_android_bigcores.c
+$(B)/t_android_memlevel: t_android_memlevel.c $(VKA)/vka_memlevel.h | $(B)
+	$(CLANG) -O1 -g -Wall -Werror -Wno-unused-function -fsanitize=address,undefined -I.. -o $@ t_android_memlevel.c
+.PHONY: android-psobudget android-bigcores android-memlevel
+android-psobudget: $(B)/t_android_psobudget
+	$(B)/t_android_psobudget
+android-bigcores: $(B)/t_android_bigcores
+	$(B)/t_android_bigcores
+android-memlevel: $(B)/t_android_memlevel
+	$(B)/t_android_memlevel
+# PEANUTS end
 # A model of the texture cache's image lifetimes under random operations (references, holds, the old image of an in-place swap, lingering, eviction, pool drops,
 # queued region writes; vka_tex.c): the sanitizer stops at the first image used or freed after it was freed. `build/t_android_imglife old` shows the fault of the
 # first device run of the resolution scale. Built with run; android-imglife builds and runs it

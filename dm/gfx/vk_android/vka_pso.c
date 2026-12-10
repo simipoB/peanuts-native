@@ -15,6 +15,8 @@
 #include "vka_zonly.h"   // PEANUTS: DM_VK_DEPTH_ONLY_BLEND
 #include "vka_psoguard.h"   // PEANUTS: the preparing step leaves out a program a killed run ended in, and stops under a MemAvailable floor
 #include "vka_psosync.h"   // PEANUTS: the draws that are not skipped while their pipeline is made in the background (vka_gfx_pipeline_now, below)
+#include "vka_psobudget.h"   // PEANUTS: the frame path's bounded wait for a pipeline made in the background (bw_wait, DM_VK_PSO_WAIT_MS)
+#include "vka_bigcores.h"    // PEANUTS: prewarm and preparing threads sized to the big cores (DM_VK_PREWARM_BIG)
 #include "vk_prewarm_seed.h"   // the profile's seed list (dm/games/<id>/vk_prewarm.bin; dm/games/game.py seed): dm_vk_prewarm_seed, dm_vk_prewarm_seed_len (0: none)
 #include "../nvn/nvn_mtl.h"
 #include <stdlib.h>
@@ -178,7 +180,36 @@ static void pcl_open(void); static void pcl_save(int force); static void pp_prep
 static int g_pw_startup;
 static _Atomic int g_pw_start_total = -1;   // -1 before the startup phase is decided
 static _Atomic uint32_t g_pw_processed;
-static pthread_t g_pw_workers[4];
+static pthread_t g_pw_workers[VKBC_MAX_THREADS];   // PEANUTS: VKBC_MAX_THREADS, was 4 (DM_VK_PREWARM_BIG)
+// PEANUTS begin: DM_VK_PREWARM_BIG=1 (restart; default 0 = off): the startup prewarm's and the preparing step's threads default to the phone's big cores
+// (vka_bigcores.h; at most 8, was 4), and while the start waits for them (before guest entry: no game thread runs yet) the background compiles' gate admits as many
+// at once as there are big cores, memory still bounding it (vkpg_slots). Not on Turnip, whose gate stays at one compile (vka_psogate.h vkpg_cap_default: more lost
+// the device) unless DM_VK_PSO_SLOTS says otherwise. An explicit DM_VK_PREWARM / DM_VK_PSO_PREP_THREADS / DM_VK_PSO_SLOTS still wins. Off by default: more
+// compiles at once hold more driver memory, and no phone run has measured it yet
+static _Atomic int g_start_phase;   // vka_pso_prepare_launch runs: the start waits for the pipeline threads
+static int big_on(void) { return VKA_ENV("DM_VK_PREWARM_BIG", 0) > 0; }
+static int big_threads(void) {
+    static _Atomic int v;
+    int r = atomic_load(&v);
+    if (r) return r;
+    unsigned cap[64] = {0}, clk[64] = {0}; int n = 0;
+    for (int i = 0; i < 64; i++) {
+        char p[96]; FILE *f;
+        snprintf(p, sizeof p, "/sys/devices/system/cpu/cpu%d/cpu_capacity", i);
+        if ((f = fopen(p, "re"))) { if (fscanf(f, "%u", &cap[i]) != 1) cap[i] = 0; fclose(f); }
+        snprintf(p, sizeof p, "/sys/devices/system/cpu/cpu%d/cpufreq/cpuinfo_max_freq", i);
+        if ((f = fopen(p, "re"))) { if (fscanf(f, "%u", &clk[i]) != 1) clk[i] = 0; fclose(f); }
+        if (cap[i] || clk[i]) n = i + 1;
+    }
+    int bc = vkbc_count(cap, n), bf = vkbc_count(clk, n), big = bc ? bc : bf;
+    long on = sysconf(_SC_NPROCESSORS_ONLN);
+    r = vkbc_threads(big, on > 0 ? (int)on : 0);
+    int exp = 0;
+    if (atomic_compare_exchange_strong(&v, &exp, r))
+        VLOG("pipeline threads (DM_VK_PREWARM_BIG): %d big cores of %d (by %s), %ld online: %d threads", big, n, bc ? "cpu_capacity" : bf ? "cpuinfo_max_freq" : "nothing known", on, r);
+    return atomic_load(&v);
+}
+// PEANUTS end
 static int g_pw_threads;
 static _Atomic int g_pp_skip;   // PEANUTS: Play anyway (nxhost_prewarm_skip): the startup prewarm and the preparing step stop where they are
 static _Atomic int g_pw_running;   // PEANUTS: prewarm threads not yet returned (pp_prepare waits for them before it drops the shader modules)
@@ -367,6 +398,7 @@ void vka_pso_save(int force) {
 }
 // PEANUTS: the Android front end calls this after the profile and pack are loaded, before entering guest code.
 void vka_pso_prepare_launch(void) {
+    atomic_store(&g_start_phase, 1);   // PEANUTS: DM_VK_PREWARM_BIG (gate_cap)
     const char *enabled = getenv("DM_VK_PREWARM");
     int seed = dm_vk_prewarm_seed_len && VKA_ENV("DM_VK_PREWARM_SEED", 1);
     int sw = sw_on();   // PEANUTS: Smoother next start (learning on): a start without the profile's seed, and one on a driver that does not prewarm, waits too
@@ -384,6 +416,7 @@ void vka_pso_prepare_launch(void) {
     }
     pp_prepare();   // PEANUTS: the shader parts of the profile's programs, before the game starts (below)
     atomic_store(&g_pw_start_total, 0);
+    atomic_store(&g_start_phase, 0);   // PEANUTS: DM_VK_PREWARM_BIG: the gate back to DM_VK_PSO_SLOTS (gate_cap)
 }
 
 // PEANUTS: the launcher's Play anyway on the Preparing shaders screen: what is prepared so far is kept, the rest is prepared at the next start
@@ -985,7 +1018,11 @@ int plat_maps_count(int *max);
 static pthread_mutex_t g_gate_mu = PTHREAD_MUTEX_INITIALIZER; static pthread_cond_t g_gate_cv = PTHREAD_COND_INITIALIZER;
 static vkpg_state g_gate; static _Atomic int g_gate_slots = 1, g_gate_slots_logged; static _Atomic uint64_t g_gate_t, g_gate_frame_wait_ns, g_gate_spec_wait_ns;
 // DM_VK_PSO_SLOTS's default: 1 on Turnip (driverID), 4 elsewhere (vka_psogate.h vkpg_cap_default)
-static int gate_cap(void) { return VKA_ENV("DM_VK_PSO_SLOTS", vkpg_cap_default(V.driver_id == VK_DRIVER_ID_MESA_TURNIP)); }
+static int gate_cap(void) {
+    int turnip = V.driver_id == VK_DRIVER_ID_MESA_TURNIP, cap = VKA_ENV("DM_VK_PSO_SLOTS", vkpg_cap_default(turnip));
+    if (!turnip && big_on() && atomic_load(&g_start_phase) && !getenv("DM_VK_PSO_SLOTS")) { int b = big_threads(); if (b > cap) cap = b; }   // PEANUTS: DM_VK_PREWARM_BIG, while the start waits
+    return cap;
+}
 static int gate_slots(void) {
     uint64_t t = now_ns(), last = atomic_load(&g_gate_t);
     if ((!last || t - last >= 500000000ull) && atomic_compare_exchange_strong(&g_gate_t, &last, t)) {
@@ -1603,13 +1640,14 @@ static void *pw_main(void *a) {
 // took MemAvailable from 3.3 GB to 1.1-1.6 GB in Fire Emblem Fortune's Weave's opening (321 made without it); the low-memory killer then ended the game in the class showcase. DM_VK_PREWARM=<n> wins
 // PEANUTS: prepare one ordered list, then either detach or join its workers.
 static void pw_start(int wait) {
-    int nt = VKA_ENV("DM_VK_PREWARM", V.qcom_old ? 0 : 4);
+    int big = big_on();   // PEANUTS: DM_VK_PREWARM_BIG
+    int nt = VKA_ENV("DM_VK_PREWARM", V.qcom_old ? 0 : big ? big_threads() : 4);   // PEANUTS: big
     g_sw_tf_n = sw_on() && V.xfb ? (uint32_t)g_sw_tfln : 0;   // PEANUTS: Smoother next start's capture pipelines (sw_tf_make; none where the device cannot capture)
     int sw_only = nt <= 0 && !getenv("DM_VK_PREWARM") && sw_on() && g_sw_oldn && g_pw_load_n;   // PEANUTS: Smoother next start on a driver that does not prewarm
     if (sw_only) nt = 2;   // PEANUTS: the pipelines the runs before used, only, on two threads (sw_order; pw_main stops them when memory is short)
     uint32_t max = (uint32_t)VKA_ENV("DM_VK_PREWARM_MAX", 8192);
     if (nt <= 0 || !g_pw_load_n || !max) { if (g_pw_load_n) VLOG("prewarm: off (%s): %u keys not made ahead", getenv("DM_VK_PREWARM") ? "DM_VK_PREWARM=0" : "default on Qualcomm's driver before 512.800; DM_VK_PREWARM=4 on", g_pw_load_n); return; }
-    if (nt > 4) nt = 4;
+    if (nt > (big ? VKBC_MAX_THREADS : 4)) nt = big ? VKBC_MAX_THREADS : 4;   // PEANUTS: big
     g_pw_limit = max < g_pw_load_n ? max : g_pw_load_n;
     if (sw_on()) g_pw_limit = g_pw_load_n;   // PEANUTS: Smoother next start: every record ordered, the cap after sw_order (the runs before's records are never the ones it cuts)
     g_pw_offsets = malloc(g_pw_limit * sizeof *g_pw_offsets);
@@ -2112,7 +2150,7 @@ static void pp_prepare(void) {
     g_pp_total = (uint32_t)(g_npairs - g_pp_base_pairs) + (uint32_t)(g_nlearn - g_pp_base_learn);
     if (!g_pp_total) return;
     pg_open();
-    int nt = VKA_ENV("DM_VK_PSO_PREP_THREADS", 4); nt = nt < 1 ? 1 : nt > PP_MAXT ? PP_MAXT : nt;
+    int nt = VKA_ENV("DM_VK_PSO_PREP_THREADS", big_on() ? big_threads() : 4); nt = nt < 1 ? 1 : nt > PP_MAXT ? PP_MAXT : nt;   // PEANUTS: DM_VK_PREWARM_BIG
     uint64_t t0 = now_ns(), last = t0;
     VLOG("preparing shaders: the shader parts of %u programs (%u of the profile, %u set by the game in earlier runs) on %d threads, before the game starts", g_pp_total,
          (unsigned)(g_npairs - g_pp_base_pairs), (unsigned)(g_nlearn - g_pp_base_learn), nt);
@@ -2371,6 +2409,63 @@ static inline VkPipeline gval_use(gval *g) {
     if (!p && __atomic_load_n(&g->busy, __ATOMIC_ACQUIRE)) { atomic_fetch_add_explicit(&g_as_skips, 1, memory_order_relaxed); g_last_pending = 1; }   // PEANUTS: g_last_pending
     return p;
 }
+// PEANUTS begin: the frame path's bounded wait (vka_psobudget.h). With the asynchronous threads on (DM_VK_PSO_ASYNC), a lookup that finds its pipeline still being made
+// (queued, or on a background or prewarm thread) waits for it out of the frame's budget, DM_VK_PSO_WAIT_MS (default 8; 0 = skip at once, as before), the building
+// thread raised to the frame's priority meanwhile (as busy_wait); when the budget is spent, or the pipeline is not there by its end, the draw or dispatch is skipped
+// as before. Off whenever the asynchronous threads are (the frame path then waits for every pipeline anyway). The replay thread's only, as the lookups.
+// Cumulative (any thread reads them): the time waited, the lookups whose pipeline came within the wait, those that went without it
+uint64_t vka_frame(void);   // vka_exec.c
+static vkpb_state g_bw;
+static _Atomic uint64_t g_bw_ns, g_bw_got, g_bw_miss;
+static __thread gval *t_cs_pend;   // the compute entry cs_obtain's last frame lookup left pending (bw_wait for vka_cs_pipeline_frame / _img)
+static uint64_t bw_budget(void) { return as_threads() > 0 ? vkpb_budget_ns(VKA_ENV("DM_VK_PSO_WAIT_MS", -1)) : 0; }
+static VkPipeline bw_wait(gval *g) {
+    uint64_t budget = bw_budget();
+    if (!budget || !g) return VK_NULL_HANDLE;
+    uint64_t f = vka_frame(), left = vkpb_left(&g_bw, f, budget);
+    if (!left) { atomic_fetch_add_explicit(&g_bw_miss, 1, memory_order_relaxed); return VK_NULL_HANDLE; }
+    uint64_t t0 = now_ns(), dl = t0 + left;
+    pthread_mutex_lock(&g_mu);
+    if (g->busy && g->tid > 0) { errno = 0; int me = getpriority(PRIO_PROCESS, 0); if (!(me == -1 && errno)) setpriority(PRIO_PROCESS, (id_t)g->tid, me); }
+    while (g->busy) {
+        uint64_t t = now_ns();
+        if (t >= dl) break;
+        uint64_t d = dl - t; struct timespec ts; clock_gettime(CLOCK_REALTIME, &ts);
+        ts.tv_sec += (time_t)(d / 1000000000ull); ts.tv_nsec += (long)(d % 1000000000ull); if (ts.tv_nsec >= 1000000000l) { ts.tv_sec++; ts.tv_nsec -= 1000000000l; }
+        pthread_cond_timedwait(&g_busy_cv, &g_mu, &ts);
+    }
+    int ready = !g->busy;
+    pthread_mutex_unlock(&g_mu);
+    uint64_t w = now_ns() - t0;
+    vkpb_charge(&g_bw, f, w); atomic_fetch_add_explicit(&g_bw_ns, w, memory_order_relaxed);
+    VkPipeline p = ready ? __atomic_load_n(&g->p, __ATOMIC_ACQUIRE) : VK_NULL_HANDLE;
+    atomic_fetch_add_explicit(p ? &g_bw_got : &g_bw_miss, 1, memory_order_relaxed);
+    return p;
+}
+// gval_use, then the bounded wait when the pipeline is being made: a pipeline that comes within it is used (the skip gval_use counted taken back)
+static inline VkPipeline gval_use_bw(gval *g) {
+    VkPipeline p = gval_use(g);
+    if (p || !g_last_pending) return p;
+    if (!bw_wait(g)) return VK_NULL_HANDLE;
+    atomic_fetch_sub_explicit(&g_as_skips, 1, memory_order_relaxed);
+    return gval_use(g);
+}
+// The summary line, at most every VKPB_LOG_S seconds and only when something changed (mtl_set_frame calls it each frame, any thread)
+void vka_pso_bw_tick(void) {
+    static _Atomic uint64_t next; static uint64_t l_ns, l_got, l_miss, l_skip;
+    uint64_t t = now_ns(), n = atomic_load_explicit(&next, memory_order_relaxed);
+    if (t < n || !atomic_compare_exchange_strong(&next, &n, t + VKPB_LOG_S * 1000000000ull)) return;
+    if (!n) return;   // (the first call only arms the period)
+    uint64_t ns = atomic_load(&g_bw_ns), got = atomic_load(&g_bw_got), miss = atomic_load(&g_bw_miss), skip = atomic_load(&g_as_skips);
+    if (ns != l_ns || got != l_got || miss != l_miss || skip != l_skip)
+        VLOG("pipeline waits (DM_VK_PSO_WAIT_MS=%llu a frame) over the last %d s: waited %.1f ms, %llu draws/dispatches got their pipeline within the wait, %llu went without "
+             "(budget spent or not ready in time); draws/dispatches skipped while their pipeline was made: %llu", (unsigned long long)(g_as_n > 0 ? vkpb_budget_ns(VKA_ENV("DM_VK_PSO_WAIT_MS", -1)) / 1000000ull : 0), VKPB_LOG_S,   // (g_as_n, not as_threads: this must not start the threads)
+             (ns - l_ns) / 1e6, (unsigned long long)(got - l_got), (unsigned long long)(miss - l_miss), (unsigned long long)(skip - l_skip));
+    l_ns = ns; l_got = got; l_miss = miss; l_skip = skip;
+}
+// For the [longframe] / stutter line (vka_perf.c mtl_frame_extra): cumulative bounded-wait time and draws/dispatches skipped while their pipeline was made
+void vka_pso_bw_stats(uint64_t *wait_ns, uint64_t *skips) { if (wait_ns) *wait_ns = atomic_load(&g_bw_ns); if (skips) *skips = atomic_load(&g_as_skips); }
+// PEANUTS end
 static gval *last_g;   // PEANUTS: at file scope (was vka_gfx_pipeline's own): vka_gfx_pipeline_now makes the entry of the last lookup
 VkPipeline vka_gfx_pipeline(vka_shader *const sh[VKA_NSTAGE], const vka_layout *lay, const vka_gkey *k) {
     static gkey_full fk, last;
@@ -2379,11 +2474,11 @@ VkPipeline vka_gfx_pipeline(vka_shader *const sh[VKA_NSTAGE], const vka_layout *
     size_t len = k->vin_static ? sizeof fk : offsetof(gkey_full, k.va);
     memset(&fk, 0, len);   // (the rest stays zero: vin_static is the device's, the same for every key)
     memcpy(fk.sh, sh, sizeof fk.sh); fk.layout = lay->layout; memcpy(&fk.k, k, len - offsetof(gkey_full, k));
-    if (last_g && !memcmp(&fk, &last, len)) return gval_use(last_g);
+    if (last_g && !memcmp(&fk, &last, len)) return gval_use_bw(last_g);   // PEANUTS: _bw (the bounded wait)
     int made;
     gval *g = gfx_obtain(&fk, fnv(&fk, len, 1469598103934665603ull), len, sh, lay, k, 0, &made);
     memcpy(&last, &fk, len); last_g = g;
-    return gval_use(g);
+    return gval_use_bw(g);   // PEANUTS: _bw
 }
 // PEANUTS begin: the pipeline of the last vka_gfx_pipeline call made now, on the frame path, when that call returned none because a background thread is to make it
 // (DM_VK_PSO_ASYNC). For the draws whose result the game keeps (vka_psosync.h vkps_why, decided in vka_draw.c draw_body): skipped, they
@@ -2509,7 +2604,7 @@ static VkPipeline cs_obtain(vka_shader *cs, const vka_layout *lay, int prewarm, 
         if (!prewarm && g->swh) sw_used(g);   // PEANUTS: Smoother next start: a pipeline made ahead from the list, used
         if (g->busy && (prewarm || async)) {   // (a frame dispatch: skipped while another thread makes it)
             pthread_mutex_unlock(&g_mu);
-            if (async) atomic_fetch_add_explicit(&g_as_skips, 1, memory_order_relaxed);
+            if (async) { atomic_fetch_add_explicit(&g_as_skips, 1, memory_order_relaxed); t_cs_pend = g; }   // PEANUTS: t_cs_pend (bw_wait)
             return VK_NULL_HANDLE;
         }
         if (g->busy) busy_wait(g);
@@ -2539,7 +2634,7 @@ static VkPipeline cs_obtain(vka_shader *cs, const vka_layout *lay, int prewarm, 
             pthread_mutex_unlock(&g_mu);
             if (p) { vka_shader *s5[5] = {cs, NULL, NULL, NULL, NULL}; uint64_t m2[2] = {umask, smask}; if (umask | smask) pw_note(VKA_PW_CS, s5, m2, 16); else pw_note(VKA_PW_CS, s5, "", 0); return p; }   // PEANUTS: a retyped one's masks
         }
-        cs_queue(g, cs, lay, csm, umask, smask);
+        cs_queue(g, cs, lay, csm, umask, smask); t_cs_pend = g;   // PEANUTS: t_cs_pend (bw_wait)
         atomic_fetch_add_explicit(&g_as_skips, 1, memory_order_relaxed);
         return VK_NULL_HANDLE;
     }
@@ -2583,15 +2678,17 @@ static void cs_build(gval *g, vka_shader *cs, const vka_layout *lay, VkShaderMod
 }
 VkPipeline vka_cs_pipeline(vka_shader *cs, const vka_layout *lay) { int made; return cs_obtain(cs, lay, 0, &made, 0, 0, 0, 0, 0, 0); }   // PEANUTS: fmask / h4mask / h2mask (vka_spv_img_floatize)
 VkPipeline vka_cs_pipeline_frame(vka_shader *cs, const vka_layout *lay) {   // PEANUTS: g_last_pending, from the skips cs_obtain counted for this dispatch
-    int made; uint64_t s0 = atomic_load_explicit(&g_as_skips, memory_order_relaxed);
+    int made; uint64_t s0 = atomic_load_explicit(&g_as_skips, memory_order_relaxed); t_cs_pend = NULL;   // PEANUTS: t_cs_pend
     VkPipeline p = cs_obtain(cs, lay, 0, &made, 0, 0, 0, 0, 0, 1);   // PEANUTS: fmask / h4mask / h2mask (vka_spv_img_floatize)
     g_last_pending = !p && atomic_load_explicit(&g_as_skips, memory_order_relaxed) != s0;
+    if (g_last_pending && t_cs_pend && bw_wait(t_cs_pend)) { atomic_fetch_sub_explicit(&g_as_skips, 1, memory_order_relaxed); g_last_pending = 0; p = __atomic_load_n(&t_cs_pend->p, __ATOMIC_ACQUIRE); }   // PEANUTS: the bounded wait (bw_wait)
     return p;
 }
 VkPipeline vka_cs_pipeline_img(vka_shader *cs, const vka_layout *lay, uint64_t umask, uint64_t smask, uint64_t fmask, uint64_t h4mask, uint64_t h2mask) {   // PEANUTS: a dispatch's (frame 1): g_last_pending as vka_cs_pipeline_frame
-    int made; uint64_t s0 = atomic_load_explicit(&g_as_skips, memory_order_relaxed);
+    int made; uint64_t s0 = atomic_load_explicit(&g_as_skips, memory_order_relaxed); t_cs_pend = NULL;   // PEANUTS: t_cs_pend
     VkPipeline p = cs_obtain(cs, lay, 0, &made, umask, smask, fmask, h4mask, h2mask, 1);   // PEANUTS: fmask / h4mask / h2mask (vka_spv_img_floatize)
     g_last_pending = !p && atomic_load_explicit(&g_as_skips, memory_order_relaxed) != s0;
+    if (g_last_pending && t_cs_pend && bw_wait(t_cs_pend)) { atomic_fetch_sub_explicit(&g_as_skips, 1, memory_order_relaxed); g_last_pending = 0; p = __atomic_load_n(&t_cs_pend->p, __ATOMIC_ACQUIRE); }   // PEANUTS: the bounded wait (bw_wait)
     return p;
 }
 #endif
