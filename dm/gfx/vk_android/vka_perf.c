@@ -10,6 +10,7 @@
 #if defined(__ANDROID__)
 #include "vka.h"
 #include "vka_floorper.h"   // PEANUTS: DM_VK_GPU_FLOOR_FIXED
+#include "vka_thermgov.h"   // PEANUTS: DM_THERMAL_GOV
 #include <dlfcn.h>
 #include <stdlib.h>
 #include <sys/resource.h>
@@ -117,8 +118,10 @@ static int span_pct(void) { int vka_floor_adpf(void); int p = VKA_ENV("DM_VK_ADP
 static int64_t span_target(double period_s, int pct) { (void)period_s; int64_t vka_floor_period_ns(void); return vka_floor_period_ns() * pct / 100; }
 uint64_t vka_floor_span_of(uint64_t f); uint64_t vka_frame_start_ns(uint64_t f); uint64_t now_ns(void);
 static void pace_tick(double period_s);
+static void thermgov_tick(void);
 void vka_perf_frame(double period_s) {
     pace_tick(period_s);
+    thermgov_tick();   // PEANUTS: DM_THERMAL_GOV
     if (period_s > 0.004 && period_s < 0.2) {   // the shortest period the game asked for (vka_dev.c vka_floor_period_ns)
         // PEANUTS: a period counts once 60 presents in a row asked for it (within 2 %): a single present at one vsync of a 120 Hz tick (8.3 ms) during a menu or a load
         // had set the GPU floor's period for the rest of the session, so DM_VK_GPU_FLOOR_AUTO aimed at 8.3 ms in a game presenting every 16.7 ms (Super Mario Bros.
@@ -204,6 +207,28 @@ int dm_thermal_now(void) {
         atomic_store_explicit(&cached, s < 0 ? -1 : s >= 4 ? 3 : s == 3 ? 2 : s >= 1 ? 1 : 0, memory_order_relaxed); atomic_store_explicit(&at, t, memory_order_relaxed);
     }
     return atomic_load_explicit(&cached, memory_order_relaxed);
+}
+// PEANUTS: the thermal governor (DM_THERMAL_GOV, live, default 1; vka_thermgov.h): about once a second, on the presenting thread, the platform's headroom forecast 10 s
+// ahead (AThermal_getThermalHeadroom, API 31) steps a stage that the GPU clock floor (vka_dev.c floor_top), coarse shading (vka_draw.c), the dynamic resolution's budget
+// (probe.c drs_budget) and the 30 fps hold (hle_nvn.c thermal_capped) read: they act before the system throttles, instead of the opt-in thermal cap's reaction at
+// "severe". Without a forecast (older Android, or a platform without the HAL's headroom) the stage is always 0. 0 turns it off (the stage drops to 0 at the next tick)
+static _Atomic int g_tg_stage;
+int dm_thermal_gov_stage(void) { return atomic_load_explicit(&g_tg_stage, memory_order_relaxed); }
+static void thermgov_tick(void) {
+    static uint64_t at; static vktg_state st; static int logged_none; uint64_t t = now_ns();
+    if (at && t - at < 1000000000ull) return;
+    at = t;
+    int was = atomic_load_explicit(&g_tg_stage, memory_order_relaxed), s;
+    if (!VKA_ENV("DM_THERMAL_GOV", 1)) { st = (vktg_state){0}; s = 0; }
+    else {
+        th_status();   // the manager, once
+        float h = th_mgr && th_hr ? th_hr(th_mgr, 10) : __builtin_nanf("");
+        if (!(th_mgr && th_hr) && !logged_none++) VLOG("thermal governor: no headroom forecast on this device (AThermal_getThermalHeadroom), so it does nothing (DM_THERMAL_GOV)");
+        s = vktg_feed(&st, h, (int64_t)t);
+        if (s != was) VLOG("thermal governor: headroom %.2f in 10 s, stage %d -> %d (%s; DM_THERMAL_GOV=0 turns it off)", h, was, s,
+                           s >= 3 ? "rates above 30 hold 30" : s == 2 ? "lower resolution budget, coarse shading" : s == 1 ? "GPU clock floor at most 50 %, headroom mode" : "off");
+    }
+    atomic_store_explicit(&g_tg_stage, s, memory_order_relaxed);
 }
 static void pace_cpu(char *b, size_t n) {   // "now/cap" MHz of each cpufreq policy
     size_t o = 0; b[0] = 0;

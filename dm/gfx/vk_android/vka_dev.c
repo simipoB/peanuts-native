@@ -1366,7 +1366,10 @@ static void floor_set_(int s, int tail, int again) {   // again: send it even if
 // PEANUTS: and 1 on Qualcomm's driver 512.800 or later (the queue hint takes a scaled level, so the 25 % steps reach the clock): with 0 the floor was the highest clock
 // for the whole session there, at a locked 30 with headroom too (vka_auto.h, its [auto] line)
 static int floor_mode(void) { return V.perf_hint || g_kg_n ? VKA_ENV("DM_VK_GPU_FLOOR_AUTO", (!V.perf_hint && g_kg_host) || (V.driver_id == VK_DRIVER_ID_QUALCOMM_PROPRIETARY && !V.qcom_old) ? 1 : 0) : -1; }
-static int floor_top(void) { int s = VKA_ENV("DM_VK_GPU_FLOOR", 100); return s < 0 ? 0 : s > 100 ? 100 : s; }
+// PEANUTS: the thermal governor's stage 1 and up hold the floor's top at 50 % (vka_perf.c, DM_THERMAL_GOV): the floor no longer holds the highest clock when the platform
+// forecasts heat within 10 s. On "highest only" KGSL kernels (host DCVS) 50 is not taken and the governor's own clock runs
+int dm_thermal_gov_stage(void);
+static int floor_top(void) { int s = VKA_ENV("DM_VK_GPU_FLOOR", 100); s = s < 0 ? 0 : s > 100 ? 100 : s; return s > 50 && dm_thermal_gov_stage() >= 1 ? 50 : s; }
 // The floor without VK_QCOM_queue_perf_hint and without the KGSL constraint above (a driver that is not on KGSL, or DM_VK_GPU_FLOOR_KGSL=0): the ADPF session (vka_perf.c) reports each frame's span (recording start to the GPU end of
 // its last submission) with its GPU time against the shortest period, so the system raises the clocks the frame's work runs on when the frame takes longer than the period
 // the game could run at. Before 2026-11-05 there was no floor at all there: on Turnip DKB stayed at 20 fps with 33-36 ms of GPU time a frame, as the system driver did with
@@ -1381,7 +1384,7 @@ void vka_floor_done(int counted) {     // the completion thread, that submission
 }
 void vka_gpu_floor(void) {
     int mode = floor_mode(); if (mode < 0 || mode == 2) return;
-    int s = VKA_ENV("DM_VK_GPU_FLOOR", 100); if (s < 0) s = 0; if (s > 100) s = 100;
+    int s = floor_top();   // PEANUTS: (the thermal governor's top)
     uint64_t vka_frame(void);
     uint64_t f = vka_frame();
     if (mode == 1) s = floor_auto(s, f);

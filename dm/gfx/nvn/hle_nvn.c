@@ -2451,7 +2451,12 @@ static int thermal_capped(void) {
             else if (capped) { if (!calm_since) calm_since = now; else if (now - calm_since >= THERMAL_CALM_NS) { capped = 0; LOG("[nvn] thermal state %d for %llu s: back to the frame rate cap", th, THERMAL_CALM_NS / 1000000000ull); } }
         }
     }
-    int result = capped;
+    // PEANUTS: the thermal governor's stage 3 (vka_perf.c, DM_THERMAL_GOV: headroom forecast 0.97 in 10 s) holds 30 as well, without DM_THERMAL_CAP; its own 30 s
+    // hysteresis decides when it lets go
+    extern int dm_thermal_gov_stage(void) __attribute__((weak));
+    int gov = &dm_thermal_gov_stage && dm_thermal_gov_stage() >= 3;
+    { static int gov_was; if (gov != gov_was) { gov_was = gov; LOG("[nvn] thermal governor %s: frame rates above 30 %s", gov ? "stage 3" : "below stage 3", gov ? "hold 30 fps (DM_THERMAL_GOV=0 turns this off)" : "go back to the cap"); } }
+    int result = capped || gov;
     pthread_mutex_unlock(&mu);
     return result;
 }

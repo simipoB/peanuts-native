@@ -697,6 +697,13 @@ $(B)/t_android_floorper: t_android_floorper.c $(VKA)/vka_floorper.h | $(B)
 .PHONY: android-floorper
 android-floorper: $(B)/t_android_floorper
 	$(B)/t_android_floorper
+# PEANUTS: the thermal governor's stages (vka_thermgov.h; DM_THERMAL_GOV)
+run: $(B)/t_android_thermgov
+$(B)/t_android_thermgov: t_android_thermgov.c $(VKA)/vka_thermgov.h | $(B)
+	$(CLANG) -O1 -g -Wall -Werror -Wno-unused-function -fsanitize=address,undefined -I.. -o $@ t_android_thermgov.c
+.PHONY: android-thermgov
+android-thermgov: $(B)/t_android_thermgov
+	$(B)/t_android_thermgov
 # PEANUTS end
 # A model of the texture cache's image lifetimes under random operations (references, holds, the old image of an in-place swap, lingering, eviction, pool drops,
 # queued region writes; vka_tex.c): the sanitizer stops at the first image used or freed after it was freed. `build/t_android_imglife old` shows the fault of the

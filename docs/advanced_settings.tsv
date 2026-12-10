@@ -478,6 +478,7 @@ DM_TEST_TRANSFORM_FEEDBACK	internal	Diagnostics			text			both						test harness
 DM_TEST_UP_LEAK	developer	Diagnostics			text			both						
 DM_TEST_UP_LOST	developer	Diagnostics			text			both						
 DM_THERMAL_CAP	internal	Game			text			both						Mac, iOS; Android: a profile's thermal_cap [PEANUTS]
+DM_THERMAL_GOV	developer	Graphics			text		1	both						
 DM_THR	developer	Diagnostics			text			both						
 DM_THRCPU	internal	Diagnostics			text			both						Mac or iOS only
 DM_TIME	developer	Game			text			both						

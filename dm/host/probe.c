@@ -670,6 +670,10 @@ static void drs_budget(ucontext_t *uc) {
     static _Atomic int noted; if (!atomic_exchange(&noted, 1)) LOG("dynamic resolution: the game's GPU budget %.1f %% of its frame", *s1);
     int cap = drs_cap();
     *s1 *= 60.0f / (float)cap;   // the budget is a share of the game's 60 fps frame (the frame-rate controller is held at 1 interval): a cap of 30 allows twice the GPU time
+    // PEANUTS: the thermal governor's stage 2 (vka_perf.c, DM_THERMAL_GOV: headroom forecast 0.90 in 10 s) gives the controller 80 % of that budget, so it picks a
+    // smaller picture before the system throttles the GPU
+    { extern int dm_thermal_gov_stage(void) __attribute__((weak)); static int was; int hot = &dm_thermal_gov_stage && dm_thermal_gov_stage() >= 2;
+      if (hot) *s1 *= 0.8f; if (hot != was) { was = hot; LOG("dynamic resolution: %s (thermal governor)", hot ? "GPU budget at 80 %" : "the full GPU budget again"); } }
     static int last; if (cap != last) { last = cap; LOG("dynamic resolution: aimed at %d fps (budget %.1f %% of a 60 fps frame)", cap, *s1); }
 }
 // Some areas' presets turn the dynamic resolution off ([preset+0x29] = 0: a fixed rate, [preset+0x2c], 1.5 in the Wild level's battle stages): with a range chosen the flag
