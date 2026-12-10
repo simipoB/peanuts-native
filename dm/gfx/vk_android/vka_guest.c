@@ -392,6 +392,7 @@ static VkResult real_acquire(GSwap *s, uint64_t timeout, VkSemaphore sem, VkFenc
 static void wait_window(void) { struct timespec t = {0, 16000000}; nanosleep(&t, NULL); }
 
 static VkResult guest_vkAcquireNextImageKHR(VkDevice d, VkSwapchainKHR h, uint64_t timeout, VkSemaphore sem, VkFence f, uint32_t *image) {
+    { void dm_fps_limit_acquire(void); dm_fps_limit_acquire(); }   // PEANUTS: DM_FPS_LIMIT_AT=acquire (hle_fpslock.c): the frame limit's wait, before the window is held
     pthread_mutex_lock(&present_mu); GSwap *s = swap_of(h); pthread_mutex_unlock(&present_mu);
     if (!s) return VK_ERROR_SURFACE_LOST_KHR;
     const uint64_t slice = 16000000, start = now_ns();

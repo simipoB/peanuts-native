@@ -838,8 +838,17 @@ static void half_tick(void) {
 }
 // PEANUTS end
 
+// PEANUTS: DM_FPS_LIMIT_AT=acquire|present (restart; default present): where the frame limit waits. At present (as before) the game's next frame starts right after
+// the wait and reads its input a whole period before its picture is shown; at acquire (the game asking for its next image: nvnWindowAcquireTexture, the guest's
+// vkAcquireNextImageKHR) the wait comes before the next frame's work, so its input is read a wait later, closer to the screen. The same rate either way
+static int limit_at_acquire(void) {
+    static int v = -1;
+    if (v < 0) { const char *e = getenv("DM_FPS_LIMIT_AT"); v = e && !strcmp(e, "acquire"); if (v) LOG("main: the frame limit waits at the game's acquire of its next image (DM_FPS_LIMIT_AT=acquire)"); }
+    return v;
+}
+void dm_fps_limit_acquire(void) { if (limit_at_acquire()) fps_limit_wait(); }
 void dm_fps_lock_tick(void) {
-    fps_limit_wait();
+    if (!limit_at_acquire()) fps_limit_wait();   // PEANUTS: (DM_FPS_LIMIT_AT)
     atomic_fetch_add_explicit(&g_presents, 1, memory_order_relaxed);   // sead_rate's frame count
     if (fpslocker_tick()) return;   // PEANUTS: one engine-FPS method at a time
     dynamic_resolution_tick();   // separate from the FPS cap

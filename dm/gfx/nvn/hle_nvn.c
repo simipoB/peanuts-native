@@ -2091,7 +2091,9 @@ extern uint64_t g_t0_ns;   // Host process start point (main.c; same base as the
 // The fence an acquire sync waits for. The default: every commit before the acquire, as the Metal layer has it. presented: the last fence reserved when this image was
 // last presented (the commits that drew it); the Vulkan layer (vka_present.c) waits only for that
 __attribute__((weak)) uint64_t mtl_acquire_fence(uint64_t presented) { (void)presented; return mtl_last_fence(); }
+__attribute__((weak)) void dm_fps_limit_acquire(void) {}   // PEANUTS: hle_fpslock.c, DM_FPS_LIMIT_AT=acquire: the frame limit's wait (graphics unit tests have no host)
 NVN(nvnWindowAcquireTexture, NVNwindowAcquireTextureResult, NVNwindow *w, NVNsync *s, int *idx) {
+    dm_fps_limit_acquire();   // PEANUTS: (DM_FPS_LIMIT_AT; the older nvnQueueAcquireTexture comes through here too)
     win_t *o = (win_t *)w;
     *idx = o->ntex ? o->next++ % o->ntex : 0;
     // Vsync blocks here (real-device NVN: when all textures in the swapchain are waiting for display, wait for the next one to be released), not in present -- the game often calls present while holding a lock
