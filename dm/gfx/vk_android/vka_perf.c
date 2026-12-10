@@ -377,6 +377,11 @@ static int ts_read(tsnap *s) {
     return s->n;
 }
 static int ts_period_ms(void) { static int v = -1; if (v < 0) { const char *e = getenv("DM_LONGFRAME_THREADS"); v = e ? atoi(e) : 250; if (v < 0) v = 0; } return v; }
+// PEANUTS: DM_LONGFRAME_LAZY=1 (restart; default 1): the sampler starts at the first long frame (that one names no threads: there is no reading from before it), and
+// reads every DM_LONGFRAME_THREADS ms only for 30 s after a long frame, every 8 times that otherwise. Before, it opened every thread's schedstat four times a second for the
+// whole session, about 800 file reads a second with 200 threads, on a phone that may never have a long frame; hitches come in clusters (a load), so the next ones are named
+static int ts_lazy(void) { static int v = -1; if (v < 0) { const char *e = getenv("DM_LONGFRAME_LAZY"); v = !(e && !strcmp(e, "0")); } return v; }
+static uint64_t g_ts_asked;   // when the newest long frame asked (under g_tsmu)
 static void ts_busiest(const tsnap *base, const tsnap *now, char *out, size_t n) {   // "busiest threads over <ms>: '<name>' <ms>, …" between two readings
     struct { int tid; uint64_t d; } top[3] = {{0}};
     for (int i = 0; i < now->n; i++) {
@@ -416,7 +421,8 @@ static void *ts_main(void *a) {
             if (got && ok) { pthread_mutex_unlock(&g_tsmu); ts_busiest(base, tmp, b, sizeof b); pthread_mutex_lock(&g_tsmu); }
             if (g_tsq[q].f == fq && g_tsq[q].state == 1) { memcpy(g_tsq[q].s, b, sizeof b); g_tsq[q].state = 2; }   // (else a newer frame took the slot meanwhile: asked again)
         }
-        if (ok) { g_ts[g_tsn++ % TS_RING] = *tmp; next = ts_now() + (uint64_t)ts_period_ms() * 1000000ull; }
+        if (ok) { uint64_t tn = ts_now(), per = (uint64_t)ts_period_ms() * 1000000ull;
+                  g_ts[g_tsn++ % TS_RING] = *tmp; next = tn + (ts_lazy() && tn - g_ts_asked > 30000000000ull ? per * 8 : per); }   // PEANUTS: DM_LONGFRAME_LAZY
     }
     return NULL;
 }
@@ -426,7 +432,8 @@ void mtl_frame_extra(uint64_t f, char *out, size_t n) {
     uint64_t nn = 0, nns = 0; vka_tex_new_stats(&nn, &nns);
     uint64_t room = 0, sub = 0, enc = vka_enc_waits(), save = 0, pw = 0, pl = 0, plb = 0, pln = 0, gv = 0, wr = 0, wo = 0, t = ts_now(), sc = vka_worker_sub_cpu(); vka_worker_waits(&room, &sub); vka_pso_waits(&save, &pw);
     vka_mem_waits(&pl, &plb, &pln, &gv, &wr, &wo);
-    static int ts_on = -1; if (ts_on < 0) { ts_on = ts_period_ms() > 0; if (ts_on) { pthread_t th; if (pthread_create(&th, NULL, ts_main, NULL)) ts_on = 0; else pthread_detach(th); } }
+    static int ts_on = -1, ts_up; if (ts_on < 0) ts_on = ts_period_ms() > 0;
+    if (ts_on && !ts_up && (!ts_lazy() || (init && t - pt >= 100000000ull))) { pthread_t th; ts_up = 1; if (pthread_create(&th, NULL, ts_main, NULL)) ts_on = 0; else pthread_detach(th); }   // PEANUTS: DM_LONGFRAME_LAZY: at the first long frame
     if (init && n) {
         snprintf(out, n, "game waited for the replay worker %.1f, replay recording %.1f (its CPU %.1f), replay waited for the encoder %.1f, cache save %.1f, waited for prewarm %.1f; "
                          "pool placement %.1f ms (%llu pools, %.1f MB), give-back %.1f ms, the pool table's lock waited for: replay %.1f, others %.1f; new images %llu, %.1f ms with their first content; "
@@ -436,7 +443,7 @@ void mtl_frame_extra(uint64_t f, char *out, size_t n) {
                  (unsigned long long)(nn - pnn), (nns - pnns) / 1e6, (bw - pbw) / 1e6, (unsigned long long)(bs - pbs));   // PEANUTS: bw, bs
         if (ts_on && t - pt >= 100000000ull) {   // a long frame: the sampler names its busiest threads (read back at print time, mtl_gpu_extra)
             pthread_mutex_lock(&g_tsmu);
-            int q = (int)(f % TS_REQ); g_tsq[q].f = f; g_tsq[q].since = pt; g_tsq[q].state = 1; g_tsq[q].s[0] = 0;
+            int q = (int)(f % TS_REQ); g_tsq[q].f = f; g_tsq[q].since = pt; g_tsq[q].state = 1; g_tsq[q].s[0] = 0; g_ts_asked = t;   // PEANUTS: (DM_LONGFRAME_LAZY)
             pthread_cond_signal(&g_tscv);
             pthread_mutex_unlock(&g_tsmu);
         }

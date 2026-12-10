@@ -518,6 +518,14 @@ Frame pacing: the host's frame step, engine frame limiters, present intervals an
 - **Fix:** `DM_THERMAL_GOV` (live, default 1): about once a second, on the presenting thread (`vka_perf.c` `thermgov_tick`), the forecast steps a stage (`vka_thermgov.h`; up at once, down one stage after 30 s at least 0.03 under the stage's threshold; a NaN reading keeps the stage, 60 s of them drop it to 0; no forecast at all, nothing). 0.80: the GPU clock floor's top at 50 % (`vka_dev.c` `floor_top`; on "highest only" KGSL kernels that is the governor's own clock) and "headroom mode" for the replay's own work. 0.90: the dynamic resolution's GPU budget at 80 % (`probe.c` `drs_budget`, where a game has those probes) and coarse shading for the passes a game lists (`DM_VK_VRS_PASSES`, as `DM_VK_VRS_COARSE=1`). 0.97: rates above 30 hold 30 (`hle_nvn.c` `thermal_capped`, the cap's own 30 fps hold, without `DM_THERMAL_CAP`). Headroom mode (stage 1 and up) also drops the splits inside a pass (`vka_exec.c` `chunk_check`, `DM_VK_CHUNK_AUTO`: each one stores and loads the pass's targets through RAM on a tiler; the splits between passes stay) and holds the encoder's and the replay's WFE wait at 50 µs (`vka_enc.c`, `DM_VK_ENC_SPIN_HOT`; a core on WFE counts as busy). Each change is one log line: `thermal governor: headroom 0.91 in 10 s, stage 1 -> 2 (…)`. Not measured on a device; the forecast's NaN rate (the overlay and the stats page ask too, at most once a second each) is one of the S25+ checks in peanuts/docs/ADRENO.md.
 <!-- PEANUTS end -->
 
+### A long-frame sampler that reads every thread four times a second
+
+<!-- PEANUTS begin: dm/gfx/vk_android/vka_perf.c ts_main, DM_LONGFRAME_LAZY -->
+- **Symptom:** (PEANUTS, Android) a thread `dm-lfthreads` wakes four times a second for the whole session, also in a game that never has a long frame (code read 2026-12-09, not measured).
+- **Cause:** the `[longframe]` line's busiest threads (`vka_perf.c` `ts_main`) need a reading from before the long frame, so the sampler started at the first frame and opened `/proc/self/task/<tid>/schedstat` for every thread every `DM_LONGFRAME_THREADS` ms (250): with 200 threads about 800 file reads a second, CPU wake-ups that keep a core out of idle.
+- **Fix:** `DM_LONGFRAME_LAZY` (restart, default 1): the sampler starts at the first frame of 100 ms or more (that frame's line names no threads), reads at its period for 30 s after each long frame and 8 times slower otherwise. Hitches come in clusters (a load), so the ones after the first are named as before. `DM_LONGFRAME_LAZY=0` is the old sampler.
+<!-- PEANUTS end -->
+
 ### The KGSL clock floor reaches the clock only through flagged commands on host-DCVS Adreno (Android)
 
 <!-- PEANUTS begin (upstream-candidate): the KGSL floor's beat, dm/peanuts/peanuts_gpufloor.c -->
