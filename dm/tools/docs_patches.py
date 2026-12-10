@@ -216,6 +216,8 @@ SWITCH_BINDING = [
      'why': "what the regions after it need, measured by the NSP script's region check; the host's cap is the default"}),
     ('shader_key_skip', '', {'what': 'control-section bytes left out of shader keys', 'now': 'game', 'goal': 'game', 'purpose': 'shaders',
      'why': "the engine shares one control section among shaders; leaving GLSLC's compile information out of every game's keys would change every shader key"}),
+    ('ue_lod_scale', '', {'what': "Unreal's static mesh LOD distance scale", 'now': 'game', 'goal': 'game', 'purpose': 'frame rate',
+     'why': "a trade the game's own settings make on other hardware (its scalability levels): how much geometry a phone's GPU front end can take is per game and per scene"}),
     ('ue_texture_pool', '', {'what': "Unreal's texture streaming pool", 'now': 'game', 'goal': 'game', 'purpose': 'memory', 'why': "the game's own budget, raised to its Windows value"}),
     ('present_interval', '', {'what': 'one frame per display tick', 'now': 'game', 'goal': 'game', 'purpose': 'frame rate', 'why': 'right only for games whose logic does not count frames'}),
     ('fps_hold', '', {'what': 'no frame held past the cap', 'now': 'game', 'goal': 'game', 'purpose': 'frame rate', 'why': "the game's pacing"}),
