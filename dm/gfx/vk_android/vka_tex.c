@@ -22,6 +22,7 @@
 #include "vka_gml.h"
 #include "vka_texlimit.h"
 #include "vka_lowram.h"
+#include "vka_memlevel.h"   // PEANUTS: the image cache's memory levels and age eviction (img_age_evict_locked, DM_VK_IMG_AGE)
 #include "vka_spvpatch.h"
 #include "game_profile.h"
 #include "vka_texown.h"
@@ -2238,11 +2239,68 @@ static void img_limit_update(uint64_t cur_frame) {   // caller holds g_tmu
 }
 typedef struct { vka_img *im; uint64_t last; int gpu; } prune_ent;
 static int prune_cmp(const void *a, const void *b) { const prune_ent *x = a, *y = b; return vktl_order(x->gpu, x->last, y->gpu, y->last); }
+// PEANUTS begin: the image cache's memory levels and age eviction (vka_memlevel.h), every 60 frames before the limit's prune. DM_VK_IMG_AGE: 0 off; 1 (the default)
+// the accounting only, a line when the level changes; 2 also takes back images unused for the level's age, oldest first, down to the normal budget, at most
+// VKML_MAX_EVICT a pass. Only images the host makes again from guest memory (vktl_evictable without GPU-written ones, no video, no level parent); none at all with
+// DM_VK_EAGER_TEX=1 (a texture pool slot may name an image no draw binds: the limit's prune tracks those, this pass does not). DM_VK_IMG_BUDGET_MB: the normal budget
+// (default an eighth of MemTotal). Eviction off by default: no phone run has measured what it costs in re-uploads yet
+static void img_age_evict_locked(uint64_t cur_frame) {   // caller holds g_tmu
+    int mode = VKA_ENV("DM_VK_IMG_AGE", 1);
+    static uint64_t next_frame, mem_total, ev_n, ev_b, l_n, l_b, next_log; static int level = -1;
+    if (mode <= 0 || cur_frame < next_frame) return;
+    next_frame = cur_frame + 60;
+    if (!mem_total) {
+        int fd = open("/proc/meminfo", O_RDONLY | O_CLOEXEC);
+        if (fd >= 0) { char buf[2048]; ssize_t n = read(fd, buf, sizeof buf - 1); close(fd); if (n > 0) { buf[n] = 0; mem_total = meminfo_kb(buf, "MemTotal:") << 10; } }
+        if (!mem_total) return;
+    }
+    int bmb = VKA_ENV("DM_VK_IMG_BUDGET_MB", 0);
+    vkml_budget b = vkml_budgets(mem_total, bmb > 0 ? (uint64_t)bmb << 20 : 0, g_img_lim);
+    uint64_t total = g_img_bytes + vka_imem_zbytes();
+    int lv = vkml_level(total, &b);
+    if (lv != level) {
+        static _Atomic int nl;
+        if (atomic_fetch_add(&nl, 1) < 32) VLOG("image cache memory level: %s (images %.0f MiB; budgets normal %.0f, burst %.0f, critical %.0f MiB of MemTotal %.0f MiB, limit %.0f MiB)%s",
+                                                vkml_name(lv), total / 1048576.0, b.normal / 1048576.0, b.burst / 1048576.0, b.critical / 1048576.0, mem_total / 1048576.0, g_img_lim / 1048576.0,
+                                                mode < 2 ? "; DM_VK_IMG_AGE=1: counted only, DM_VK_IMG_AGE=2 takes old images back" : "");
+        level = lv;
+    }
+    if (mode < 2 || lv == VKML_NORMAL || VKA_ENV("DM_VK_EAGER_TEX", 0)) return;
+    static prune_ent *c; static int ccap; int nc = 0;
+    if (ccap < g_nlive) { ccap = g_nlive + 256; prune_ent *nb = realloc(c, (size_t)ccap * sizeof *c); if (!nb) { ccap = 0; return; } c = nb; }
+    uint64_t done_fence = vka_done(); int video = dm_movie_playing();
+    for (int i = 0; i < g_nlive; i++) {
+        vka_img *im = g_live[i];
+        if (im->nkids || im->gpu_owned) continue;
+        if (!vktl_evictable(cur_frame, im->last_frame, im->holds + (int)im->rw_pend + im->cpu_dirty, 0, im->is_video && video, im->last_fence && done_fence < im->last_fence, 0)) continue;
+        if (!vkml_old_enough(cur_frame, im->last_frame, lv)) continue;
+        c[nc++] = (prune_ent){im, im->last_frame, 0};
+    }
+    if (!nc) return;
+    qsort(c, (size_t)nc, sizeof *c, prune_cmp);
+    int n = 0; uint64_t freed = 0;
+    for (int k = 0; k < nc && n < VKML_MAX_EVICT && total > b.normal; k++) {
+        uint64_t before = g_img_bytes + vka_imem_zbytes();
+        img_evict_locked(c[k].im);
+        uint64_t after = g_img_bytes + vka_imem_zbytes();
+        freed += before > after ? before - after : 0; total = after; n++;
+    }
+    ev_n += (uint64_t)n; ev_b += freed; g_img_evict_n += (uint64_t)n; g_img_evict_b += freed;
+    uint64_t t = now_ns();
+    if (t >= next_log && ev_n != l_n) {
+        next_log = t + 10000000000ull;
+        VLOG("image cache age eviction (DM_VK_IMG_AGE=2): level %s, %llu images unused for %llu+ frames taken back since the last line (%.1f MiB), images now %.0f MiB, normal budget %.0f MiB",
+             vkml_name(lv), (unsigned long long)(ev_n - l_n), (unsigned long long)vkml_min_age(lv), (ev_b - l_b) / 1048576.0, total / 1048576.0, b.normal / 1048576.0);
+        l_n = ev_n; l_b = ev_b;
+    }
+}
+// PEANUTS end
 static void vka_tex_prune_locked(void) {
     uint64_t cur_frame = vka_frame();
     if (!cur_frame) return;
     vktl_cfg cfg = img_cfg();
     img_limit_update(cur_frame);
+    img_age_evict_locked(cur_frame);   // PEANUTS: the memory levels and age eviction (DM_VK_IMG_AGE)
     int pressed = g_psi.pressed;
     uint64_t limit_bytes = g_img_lim, total_bytes = g_img_bytes + vka_imem_zbytes();
     // DM_VK_PRUNE_MS=<ms> (0, the default: all at once): the most replay-thread time a frame gives to evictions. A prune takes the cache from its limit down a sixteenth,
