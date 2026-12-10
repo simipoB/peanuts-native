@@ -4000,10 +4000,10 @@ static VkFormat img_view_learn(const treg_ent *e, vka_img *im) { return img_view
 // DM_VK_VIEW_RELIST=0: unbound as before. Live. Under g_tmu
 static int relist_on(void) { return VKA_ENV("DM_VK_VIEW_RELIST", 1) && VKA_ENV("DM_VK_VIEW_LEARN", 1) && VKA_ENV("DM_VK_UBWC", 1); }
 static int in_fb(const vka_img *im);
-// The image can be remade in place: not a level child or parent, not scaled, sparse, zero-shared, video or a GL texture's; not bound to an image family's allocation (the
-// remade image would get memory of its own and leave the family, whose other sizes keep aliasing the allocation: vka_imgfam.h); not a target of the open pass (in_fb)
+// The image can be remade in place: not a level child or parent, not scaled, sparse, zero-shared, video or a GL texture's; not a target of the open pass (in_fb).
+// (Upstream also skips an image bound to an image family's allocation, vka_imgfam.h; this tree has no image families)
 static int relist_able(const vka_img *im) {
-    return im->img && !im->m.fam && !in_fb(im) && !im->par && !im->nkids && !im->rsc && !im->rs && !im->vpool && !im->vbind && !im->m.z && !im->is_video && !im->gl_ahb && im->f.kind <= 2 && !compressed(&im->f);
+    return im->img && !in_fb(im) && !im->par && !im->nkids && !im->rsc && !im->rs && !im->vpool && !im->vbind && !im->m.z && !im->is_video && !im->gl_ahb && im->f.kind <= 2 && !compressed(&im->f);
 }
 // The pair (im's format, v) learned for im's size, and an image remade now takes v in its list (img_create's vl_formats). Caller holds g_tmu
 static int relist_takes(const vka_img *im, VkFormat v) {
