@@ -22,6 +22,7 @@
 #include <time.h>
 #include <unistd.h>
 #include <pthread.h>
+#include <stdatomic.h>
 
 #include "../host/dm.h"
 #define PLOG(...) LOG("[peanuts] " __VA_ARGS__)
@@ -77,11 +78,17 @@ fail:
 }
 
 // vka_dev.c vka_gpu_floor, at each replayed submission's start, on kernels that take only the "highest" constraint: pct is DM_VK_GPU_FLOOR's level (0: no floor)
+// The two switches are read again only when the live control changes the environment (vka_ctl.c vka_env_gen), not with two getenv calls per submission; the state and the
+// last beat's time are read under g_mu (they were read before it, a race with a second caller)
+extern _Atomic uint32_t vka_env_gen __attribute__((weak));
+static int g_on = 1, g_ms = 8; static uint32_t g_env_gen; static int g_env_read;
 void peanuts_gpu_floor_beat(int pct) {
-    if (pct <= 0 || g_state < 0 || !env_int("PN_GPU_FLOOR_BEAT", 1)) return;   // (live through DM_CTL "env": the floor lapses within the kernel's interval)
-    uint64_t now = mono_ns();
-    if (g_state && now - g_last_ns < (uint64_t)env_int("PN_GPU_FLOOR_BEAT_MS", 8) * 1000000ull) return;
+    if (pct <= 0) return;
     pthread_mutex_lock(&g_mu);
+    { uint32_t g = &vka_env_gen ? atomic_load_explicit(&vka_env_gen, memory_order_relaxed) : 0;
+      if (!g_env_read || g != g_env_gen) { g_env_read = 1; g_env_gen = g; g_on = env_int("PN_GPU_FLOOR_BEAT", 1); g_ms = env_int("PN_GPU_FLOOR_BEAT_MS", 8); } }   // (live through DM_CTL "env": the floor lapses within the kernel's interval)
+    uint64_t now = mono_ns();
+    if (g_state < 0 || !g_on || (g_state && now - g_last_ns < (uint64_t)(g_ms < 0 ? 0 : g_ms) * 1000000ull)) { pthread_mutex_unlock(&g_mu); return; }
     if (!g_state) g_state = setup();
     if (g_state > 0) {
         struct pn_kgsl_command_object o = {0, g_buf_va, 4, PN_CMDLIST_IB, g_buf_id};
